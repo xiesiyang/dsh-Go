@@ -142,8 +142,9 @@ jobs:
         with:
           path: |
             ~/.cache/dsh-ohos-node-headers
+            ~/.cache/dsh-ohos-icu
             ~/.cache/dsh-ohos-native-libs
-          key: ohos-deps-${{ env.NODE_SRC_SHA256 }}-${{ env.NATIVE_BOOTSTRAP_SHA256 }}
+          key: ohos-deps-icu-${{ env.NODE_SRC_SHA256 }}-${{ env.NATIVE_BOOTSTRAP_SHA256 }}
 
       - name: Prepare Node headers and prebuilt OHOS native libs
         if: steps.deps-cache.outputs.cache-hit != 'true'
@@ -161,10 +162,13 @@ jobs:
           rm -rf "$HOME/.cache/dsh-ohos-node-headers"
           mv "$work/node/node-v${NODE_SRC_VERSION}/src" "$HOME/.cache/dsh-ohos-node-headers"
           test -f "$HOME/.cache/dsh-ohos-node-headers/node_api.h"
+          mkdir -p "$HOME/.cache/dsh-ohos-icu"
+          tar -xOf "$node_tar" "node-v${NODE_SRC_VERSION}/deps/icu-small/source/data/in/icudt78l.dat.bz2" \
+            | bzip2 -dc > "$HOME/.cache/dsh-ohos-icu/icudt78l.dat"
 
           # 2. Verified prebuilt OHOS arm64-v8a native libs from public bootstrap release
           gh release download "${NATIVE_BOOTSTRAP_TAG}" \
-            --repo "${{ github.repository }}" \
+            --repo "ccch1mneyyy/dsh-Go" \
             --pattern "${NATIVE_BOOTSTRAP_ASSET}" \
             --dir "$work"
           echo "${NATIVE_BOOTSTRAP_SHA256}  ${work}/${NATIVE_BOOTSTRAP_ASSET}" | sha256sum -c -
@@ -219,6 +223,7 @@ jobs:
           export OHOS_SDK="$HOME/.cache/dsh-ohos-sdk-api26"
           export DSH_OHOS_NATIVE_LIBS="$HOME/.cache/dsh-ohos-native-libs"
           export DSH_NODE_HEADERS="$HOME/.cache/dsh-ohos-node-headers"
+          export DSH_OHOS_ICU_DATA="$HOME/.cache/dsh-ohos-icu/icudt78l.dat"
           hap="${RUNNER_TEMP}/dsh-go-ohos-${TARGET_SHA}-unsigned-nopack.hap"
           offline_bin="$(mktemp -d "${RUNNER_TEMP}/dsh-go-offline.XXXXXXXX")"
           printf '#!/bin/sh\nexit 127\n' > "$offline_bin/ohpm"

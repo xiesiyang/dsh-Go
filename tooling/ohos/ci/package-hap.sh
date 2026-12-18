@@ -7,6 +7,7 @@ HAP="$(realpath -m "${2:?Pass the output HAP path}")"
 : "${OHOS_SDK:?Set OHOS_SDK to the OpenHarmony API 26 SDK directory}"
 : "${DSH_OHOS_NATIVE_LIBS:?Set DSH_OHOS_NATIVE_LIBS to the prepared arm64-v8a libraries}"
 : "${DSH_NODE_HEADERS:?Set DSH_NODE_HEADERS to the pinned Node headers}"
+: "${DSH_OHOS_ICU_DATA:?Set DSH_OHOS_ICU_DATA to the pinned Node icudt78l.dat}"
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 cd "$REPO"
@@ -39,6 +40,7 @@ PROCESS=runtime/ohos/process
 NODE_PATH="$PREPARED/process/node_modules" "$NODE" "$PROCESS/build-rg-regex.mjs" "$ESBUILD"
 
 python3 -I -B runtime/ohos/package/compose-runtime.py --target ohos --node "$NODE" \
+  --icu-data "$DSH_OHOS_ICU_DATA" \
   --dsh-prefix "$PREPARED/dsh" --process-prefix "$PREPARED/process" \
   --target-report "$PREPARED/target-report.json" --prepared-inputs "$PREPARED/prepared-inputs.json" \
   --regex-artifact "$PROCESS/build/re2js-unicode.mjs" --esbuild-prefix "$ESBUILD" \

@@ -368,6 +368,10 @@ void Host::Run(HostOptions options, StartNode start_node) {
       environment.Set("DSH_AGENTS_HOME", options.guest_root + "/root/.agents");
       environment.Set("TMPDIR", temporary);
       environment.Set("NODE_COMPILE_CACHE", cache);
+#if !defined(DSH_IOS_HOST)
+      const auto icu = options.runtime_root + "/runtime/ohos/icu";
+      if (std::filesystem::is_directory(icu)) environment.Set("NODE_ICU_DATA", Directory(icu));
+#endif
       environment.Set("NARB_DISABLE_NATIVE_CACHE", "1");
       environment.Set("DSH_GO_OHOS_NATIVE_LIBRARY_DIR", options.native_library_dir);
       environment.Set("DSH_GO_OHOS_LINUX_DIRECTORY", options.linux_directory);

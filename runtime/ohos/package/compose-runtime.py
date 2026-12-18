@@ -27,6 +27,7 @@ MAX_DIRECTORY = 32 * 1024 * 1024
 MAX_MANIFEST = 16 * 1024 * 1024
 MAX_NAME = 4096
 MAX_FILE = 512 * 1024 * 1024
+ICU_SHA256 = 'f294f56707f4bbbc669d291ff537f632eb8d363a8ea60b70b091cdf273ea0499'
 
 
 def digest(data: bytes) -> str:
@@ -269,6 +270,13 @@ class Composer:
             self.add(source, root, label, target, reason)
 
 
+def compose_icu(composer, source):
+    destination = 'runtime/ohos/icu/icudt78l.dat'
+    composer.add(source, source.parent, 'node-icu', destination)
+    if composer.payload[destination]['sha256'] != ICU_SHA256:
+        raise ValueError('ICU data differs from the pinned Node 24.22.1 distribution')
+
+
 def compose_python(composer, bundle, source_runtime, repo):
     bundle = bundle.resolve(strict=True)
     python_manifest = json.loads((bundle / 'manifest.json').read_text())
@@ -475,6 +483,8 @@ def assemble(args):
                 if source.name.startswith(('build-', 'link-')):
                     continue
                 composer.add(source, repo, 'repository', source.relative_to(repo).as_posix())
+        if args.icu_data:
+            compose_icu(composer, args.icu_data)
         if args.python_bundle:
             compose_python(composer, args.python_bundle, source_runtime, repo)
         linux_assets = compose_linux_assets(composer, args.linux_assets) if args.linux_assets else None
@@ -606,6 +616,7 @@ def main():
     parser.add_argument('--target', choices=['ohos'], required=True)
     for name in ('dsh-prefix', 'process-prefix', 'target-report', 'prepared-inputs', 'regex-artifact', 'esbuild-prefix', 'imports-report', 'out'):
         parser.add_argument('--' + name, type=Path, required=True)
+    parser.add_argument('--icu-data', type=Path, help='Full icudt78l.dat for the OHOS small-icu Node library')
     parser.add_argument('--python-bundle', type=Path, help='Verified CPython bundle from prepare-bundle.py; optional')
     parser.add_argument('--linux-assets', type=Path, help='Trusted six-file assets directory from build-linux-assets.py; optional')
     parser.add_argument('--node', type=Path, required=True)

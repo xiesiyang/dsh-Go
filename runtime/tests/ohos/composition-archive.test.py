@@ -8,6 +8,7 @@ from pathlib import Path
 import struct
 import tempfile
 import unittest
+from unittest.mock import patch
 import zipfile
 import zlib
 
@@ -97,6 +98,27 @@ class ArchiveTests(unittest.TestCase):
         destination = self.root / name
         report = composition.write_runtime_archive(self.expanded, destination)
         return destination, report
+
+    def test_icu_data_is_pinned_and_archived_under_the_node_search_path(self):
+        source = self.root / 'icudt78l.dat'
+        data = b'ICU test data'
+        source.write_bytes(data)
+        composer = composition.Composer(self.files)
+        with patch.object(composition, 'ICU_SHA256', sha(data)):
+            composition.compose_icu(composer, source)
+        name = 'runtime/ohos/icu/icudt78l.dat'
+        self.manifest['files'].append(composer.payload[name])
+        self.manifest['files'].sort(key=lambda row: row['path'])
+        self.save_manifest()
+        archive, _ = self.write()
+        with zipfile.ZipFile(archive) as bundle:
+            self.assertEqual(bundle.read('files/' + name), data)
+
+    def test_reject_incomplete_icu_data(self):
+        source = self.root / 'icudt78l.dat'
+        source.write_bytes(b'truncated')
+        with self.assertRaisesRegex(ValueError, 'ICU data'):
+            composition.compose_icu(composition.Composer(self.files), source)
 
     def test_exact_zip32_records_keep_dotfiles_unicode_node_js_and_empty_files(self):
         archive, report = self.write()

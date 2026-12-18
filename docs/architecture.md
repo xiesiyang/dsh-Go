@@ -163,6 +163,7 @@ DeepSeek 对话导入由 `packages/dsh_client/lib/src/deepseek_import_api.dart` 
    - Android 本机启动的 `dsh` shim 与 Direct 主进程 preload 在 CLI 读 profile 前共用 `runtime/boot/local-web.mjs`，仅向 profile 末尾补入缺失的官方执行主机套件；本机 overlay 的 bridge row 同时启用 `appExecHosts`。普通 web profile 保留已有套件顺序和其他字段；安全模式仍由官方初始化器重建隔离的救援 profile，再执行同一追加步骤。启动准备不受 boot cache 开关影响。
    - **后台作业与终端**：作业所有者销毁并移除记录时，`follow` 以最后终态投影结束；取消观察者只结束订阅。后台终端发送的一次成功取消只向发送操作转发一次，同步抛错仍允许重试；终端就绪等待按单调时钟计时。回归入口为 `runtime/tests/job-follow-removal.test.mjs`、`runtime/tests/terminal-job-cancel-live.test.mjs` 和 `runtime/tests/terminal-readiness-clock.test.mjs`。
    - 鸿蒙 `runtime/ohos/lifecycle/` 持有工具结果的私有日志；冷恢复经 `recovery-format.mjs` 复用官方 Session 格式转换投影旧结果。调用身份、原结果 SHA 和已提交哈希仍由原日志校验，投影不改写私有原件，也不重放工具。
+   - 鸿蒙 HAP 使用的 `small-icu` 缺少 `Intl.Segmenter` 分段规则。`ohos-hap.yml` 从已校验的 Node 24.22.1 源码包解出 `deps/icu-small/source/data/in/icudt78l.dat.bz2` 并解压；本地打包同样将 `DSH_OHOS_ICU_DATA` 指向解压后的 `icudt78l.dat`。`package-hap.sh` 通过 `--icu-data` 交给 `compose-runtime.py` 校验摘要并纳入运行时清单，鸿蒙宿主在启动 Node 前将 `NODE_ICU_DATA` 指向解包后的 `<runtimeRoot>/runtime/ohos/icu/`，不影响 iOS。
 
 ### 2.4 引擎桥路由家族（`/dsh-go/v1/*`）
 
