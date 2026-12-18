@@ -19,7 +19,7 @@
 # it shows in this machine's process list then; signing goes through hap-distribution.py.
 set -euo pipefail
 
-BUNDLE=ccchimneyyy.dsh.go
+BUNDLE=com.xiesiyang.dshgo
 # What the engine and the app log about motion, by tag, so app text can't match by accident.
 MOTION='XComFlutterEngine: .*(SetExpectedFrameRateRange|LTPO|VoteTouchValue)|/Dsh(FrameRate|Keyboard): |/LOGLIMIT: '
 MIN_API=26
@@ -28,6 +28,10 @@ SDK="${OHOS_SDK:-$HOME/dev/ohos-sdk-7/linux}"
 JAVA="${JAVA_HOME:-$HOME/dev/jdk-17}/bin/java"
 SIGN="${DSH_OHOS_SIGN:-$HOME/keys/dsh-ohos}"
 HDC="$SDK/toolchains/hdc"
+if [[ "${1:-}" == --windows ]]; then
+  HDC="$SDK/../windows/toolchains/hdc.exe"
+  shift
+fi
 TOOL="$SDK/toolchains/lib/hap-sign-tool.jar"
 
 die() { echo "device.sh: $*" >&2; exit 1; }
@@ -85,6 +89,9 @@ cmd_keygen() {
 cmd_install() {
   local hap="${1:-}" file
   [[ -f "$hap" ]] || die "install needs a .hap file"
+  local bundle
+  bundle="$(python3 -I -c 'import json, sys, zipfile; print(json.loads(zipfile.ZipFile(sys.argv[1]).read("module.json"))["app"]["bundleName"])' "$hap")"
+  [[ "$bundle" == "$BUNDLE" ]] || die "expected bundle $BUNDLE, got $bundle"
   for file in key.p12 password debug.cer debug.p7b; do
     [[ -f "$SIGN/$file" ]] || die "missing $SIGN/$file; see docs/design/harmonyos/first-device.md"
   done
@@ -102,6 +109,9 @@ cmd_install() {
     python3 -I -B "$(dirname "$0")/hap-distribution.py" sign --input "$hap" --output "$signed"
   # hdc can report a refused install and still exit 0.
   local result
+  if [[ "$HDC" == *.exe ]]; then
+    signed="$(wslpath -w "$signed")"
+  fi
   result="$("$HDC" install -r "$signed" 2>&1)" || true
   echo "$result"
   grep -q 'install bundle successfully' <<<"$result" || die "not installed; the error above is the device's own"
