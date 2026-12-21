@@ -40,7 +40,7 @@ import { CustomAcpAgents, customAgentRow } from './custom-acp.js';
 import { cleanAgentDiagnostic } from './diagnostics.js';
 import { activeApiKey, agyApiKeyEnv, API_KEY_BACKENDS, listApiKeys, removeApiKey, saveApiKey, useApiKey } from './api-keys.js';
 import { attachCustomAcpEnv, attachPresetAcpChannel, channelHomeSlug, cleanChannelHome, resolveAcpChannelEnv, resolveQwenArgs } from './acp-env.js';
-import { detectOAuth, nativeProtocolOf } from './oauth-detect.js';
+import { detectOAuth, hasClaudeSettingsAuth, nativeProtocolOf } from './oauth-detect.js';
 import { Asks, permissionOf } from './asks.js';
 import { AgentError } from './errors.js';
 import { createHandoff } from './handoff.js';
@@ -783,6 +783,11 @@ export class AgentHub {
     const seq = (this.#detectSeq.get(backend.id) ?? 0) + 1;
     this.#detectSeq.set(backend.id, seq);
     const pending = this.#probe(backend, host, { envSnapshot, module }).then(detection => {
+      if (backend.id === 'claude' && detection.status === 'ready' && detection.auth === 'missing'
+        && !activeApiKey(host.dataDir, 'claude') && hasClaudeSettingsAuth(host.env)) {
+        detection.auth = 'ok';
+        delete detection.hint;
+      }
       if (!this.#disposed && this.#detectSeq.get(backend.id) === seq) {
         this.#detected.set(backend.id, { at: Date.now(), cwd, locale, detection });
       }
