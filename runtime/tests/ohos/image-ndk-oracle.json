@@ -22,6 +22,10 @@
       "contract": "85 一次即适配；完整结构扫描/假 decode 后才返回；output 在 frame close 后字节保持"
     },
     {
+      "name": "packed-srgb-jpeg-verified-before-icc-removal",
+      "contract": "JPEG 带单段 ICC；验证原始打包结果的 sRGB 及 RGBA 像素不透明，释放借用后仅移除 ICC"
+    },
+    {
       "name": "webp-stops-at-first-acceptable-quality",
       "contract": "85=160、75=120，soft=130；只执行两次且选择75"
     },
@@ -58,6 +62,10 @@
       "contract": "容器透明度与输出 getter 不同；ENCODE_FAILED / output-pixel-disagreement"
     },
     {
+      "name": "opaque-output-rejects-a-transparent-pixel",
+      "contract": "不透明 WebP 的 RGBA 最后一个像素 alpha 为 254，拒绝输出"
+    },
+    {
       "name": "failed-open-retains-owner-and-borrowed-input-until-close",
       "contract": "实际 open 返回 SDK decode 错误后 frame 非空；输入由 caller 保持到成功 close，源码/选项所有权被正常释放"
     }
@@ -79,7 +87,7 @@
   "normalExit": 0,
   "fixtureAssertionExit": 70,
   "usageExit": 64,
-  "expectedNormalCaseCountPerPolicy": 15,
+  "expectedNormalCaseCountPerPolicy": 17,
   "expectedSeparateCaseCountPerPolicy": 1,
   "evidenceRules": [
     "normal 每条 PASS 名称恰一次，OBS 和最终 SUMMARY 各完整；正常 liveFakeObjects 全零",

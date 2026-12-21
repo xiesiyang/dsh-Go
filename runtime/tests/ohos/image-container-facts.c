@@ -157,6 +157,40 @@ static void make_webp(Buffer *b, unsigned variant) {
     }
     riff_finish(b);
 }
+static void packed_profiles(void) {
+    Buffer original = {{0},0}, packed = {{0},0};
+    DshImageContainerFacts facts;
+    make_jpeg(&original, 0);
+    add(&packed, original.b, 20);
+    jpeg_segment(&packed, 0xe2, "ICC_PROFILE\0\1\1rgb", 17);
+    add(&packed, original.b + 20, original.n - 20);
+    good("JPEG input ICC remains metadata", &packed, DSH_IMAGE_JPEG, K_ALPHA, 0,8,1,1,1,0,0,0);
+    CHECK(dsh_image_scan_container(packed.b, packed.n, &facts) == DSH_IMAGE_SCAN_OK && facts.icc_end);
+    CHECK(dsh_image_strip_packed_icc(packed.b, &packed.n, &facts) == DSH_IMAGE_SCAN_OK);
+    CHECK(facts.output_subset && !facts.metadata && packed.n == original.n);
+    CHECK(!memcmp(packed.b, original.b, original.n));
+    good("JPEG packed sRGB drops ICC only", &packed, DSH_IMAGE_JPEG, K_ALPHA, 0,8,0,1,1,0,1,0);
+    for (unsigned variant = 2; variant <= 4; variant += 2) {
+        make_webp(&original, variant);
+        packed.n = 0;
+        add(&packed, original.b, 30);
+        packed.b[20] |= 0x20;
+        riff_chunk(&packed, "ICCP", "rgb", 3);
+        add(&packed, original.b + 30, original.n - 30);
+        riff_finish(&packed);
+        CHECK(dsh_image_scan_container(packed.b, packed.n, &facts) == DSH_IMAGE_SCAN_OK);
+        CHECK(facts.metadata && !facts.output_subset);
+        CHECK(facts.icc_end && dsh_image_strip_packed_icc(packed.b, &packed.n, &facts) == DSH_IMAGE_SCAN_OK);
+        CHECK(packed.n == original.n && !memcmp(packed.b, original.b, original.n));
+        if (variant == 2) {
+            CHECK(facts.metadata && !facts.output_subset);
+            good("WebP packed ICC removal does not admit Exif", &packed, DSH_IMAGE_WEBP, K_ALL, 0,8,1,6,1,1,0,0);
+        } else {
+            CHECK(facts.output_subset && !facts.metadata && facts.alpha);
+            good("WebP packed sRGB preserves alpha and RIFF size", &packed, DSH_IMAGE_WEBP, K_ALL, 1,8,0,1,1,1,1,0);
+        }
+    }
+}
 static void make_gif(Buffer *b, unsigned variant) {
     const uint8_t lsd[] = {1,0,1,0,0x80,0,0};
     const uint8_t palette[] = {0,0,0,255,255,255};
@@ -207,6 +241,7 @@ int main(void) {
     make_webp(&b,4); good("WebP ALPH declaration",&b,DSH_IMAGE_WEBP,K_ALL,1,8,0,1,1,1,1,0);
     make_webp(&b,5); good("WebP lossless hint zero is still unknown alpha",&b,DSH_IMAGE_WEBP,
         K_ALL & ~DSH_IMAGE_K_ALPHA,0,8,0,1,1,1,1,DSH_IMAGE_W_ALPHA_HINT);
+    packed_profiles();
     make_gif(&b,0); good("GIF one image no transparency declaration",&b,DSH_IMAGE_GIF,K_ALPHA,0,8,0,1,1,0,0,0);
     b.n -= 2; bad("GIF truncated image sub-block terminator",&b,DSH_IMAGE_SCAN_TRUNCATED);
     make_gif(&b,1); good("GIF GCE transparency scope",&b,DSH_IMAGE_GIF,K_ALPHA,1,8,0,1,1,0,0,0);

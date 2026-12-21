@@ -411,6 +411,34 @@ failed:
 #undef PACK_OPTION
 }
 
+static DshImageStatus verify_opaque_pixels(DshImageFrame *frame, DshImageFacts *decoded,
+                                           DshImageError *error) {
+  int32_t format;
+  uint32_t stride;
+  void *pixels = NULL;
+  NATIVE(OH_PixelmapImageInfo_GetPixelFormat(frame->pixel_info, &format), DSH_IMAGE_UNAVAILABLE, "pixel-format");
+  if (format != PIXEL_FORMAT_RGBA_8888 && format != PIXEL_FORMAT_BGRA_8888)
+    return fail(error, DSH_IMAGE_ENCODE_FAILED, "output-pixel-disagreement", 0);
+  NATIVE(OH_PixelmapImageInfo_GetRowStride(frame->pixel_info, &stride), DSH_IMAGE_UNAVAILABLE, "pixel-stride");
+  if ((uint64_t)decoded->width * 4 > stride || (uint64_t)stride * decoded->height > decoded->allocation_bytes)
+    return fail(error, DSH_IMAGE_ENCODE_FAILED, "output-pixel-stride", 0);
+  NATIVE(OH_PixelmapNative_AccessPixels(frame->verify, &pixels), DSH_IMAGE_UNAVAILABLE, "pixel-access");
+  bool opaque = pixels != NULL;
+  for (size_t row = 0; opaque && row < decoded->height; ++row) {
+    const uint8_t *line = (const uint8_t *)pixels + row * stride;
+    for (size_t column = 0; column < decoded->width; ++column) {
+      if (line[column * 4 + 3] != 255) { opaque = false; break; }
+    }
+  }
+  Image_ErrorCode code = OH_PixelmapNative_UnaccessPixels(frame->verify);
+  if (code != IMAGE_SUCCESS) {
+    cleanup_failed(frame, "pixel-unaccess", code);
+    return fail(error, DSH_IMAGE_CLEANUP_UNCONFIRMED, "pixel-unaccess", code);
+  }
+  decoded->has_alpha = !opaque;
+  return DSH_IMAGE_OK;
+}
+
 static DshImageStatus verify_output(DshImageFrame *f, const DshImageFacts *working,
                                     DshImageFacts *out, DshImageError *error) {
   DshImageContainerFacts c;
@@ -426,7 +454,7 @@ static DshImageStatus verify_output(DshImageFrame *f, const DshImageFacts *worki
                 "output-container-scan", 0);
   if ((c.known & required) != required)
     return fail(error, DSH_IMAGE_UNAVAILABLE, "output-container-facts-unknown", 0);
-  if (!c.output_subset || c.sample_bits != 8 || c.metadata || c.orientation != 1 || c.frames != 1 ||
+  if ((!c.output_subset && !c.icc_end) || c.sample_bits != 8 || c.orientation != 1 || c.frames != 1 ||
       format_id(c.format) != f->pack_format || c.width != working->width || c.height != working->height)
     return fail(error, DSH_IMAGE_ENCODE_FAILED, "output-container", 0);
   container_facts(&c, out);
@@ -446,6 +474,10 @@ static DshImageStatus verify_output(DshImageFrame *f, const DshImageFacts *worki
   status = pixel_info(f, f->verify, &decoded, 0, error);
   if (status != DSH_IMAGE_OK)
     return status == DSH_IMAGE_TRANSFORM_FAILED ? DSH_IMAGE_ENCODE_FAILED : status;
+  if (decoded.has_alpha && (c.format == DSH_IMAGE_JPEG || ((c.known & DSH_IMAGE_K_ALPHA) && !c.alpha))) {
+    status = verify_opaque_pixels(f, &decoded, error);
+    if (status != DSH_IMAGE_OK) return status;
+  }
   if (decoded.width != working->width || decoded.height != working->height ||
       ((c.known & DSH_IMAGE_K_ALPHA) && c.alpha != decoded.has_alpha) ||
       (f->pack_format == DSH_IMAGE_CODEC_FORMAT_JPEG && decoded.has_alpha))
@@ -457,6 +489,16 @@ static DshImageStatus verify_output(DshImageFrame *f, const DshImageFacts *worki
       decoded.has_alpha != f->source_facts.has_alpha &&
       !(f->pack_format == DSH_IMAGE_CODEC_FORMAT_WEBP && f->source_facts.has_alpha && !decoded.has_alpha))
     return fail(error, DSH_IMAGE_ENCODE_FAILED, "output-alpha-contract", 0);
+  if (c.icc_end) {
+    if (!cleanup_temporary(f)) {
+      if (error) *error = f->cleanup_error;
+      return DSH_IMAGE_CLEANUP_UNCONFIRMED;
+    }
+    scan = dsh_image_strip_packed_icc(f->pending.data, &f->pending.length, &c);
+    if (scan != DSH_IMAGE_SCAN_OK || !c.output_subset || c.metadata)
+      return fail(error, DSH_IMAGE_ENCODE_FAILED, "output-container", 0);
+    container_facts(&c, out);
+  }
   out->has_alpha = decoded.has_alpha; out->color_space = decoded.color_space;
   out->allocation_bytes = decoded.allocation_bytes;
   out->known |= DSH_IMAGE_FACT_ALPHA | DSH_IMAGE_FACT_COLOR | DSH_IMAGE_FACT_ALLOCATION;

@@ -52,8 +52,8 @@
     },
     {
       "path": "runtime/tests/ohos/image-attachment-sdk.c",
-      "bytes": 26271,
-      "sha256": "fd17c7c679734de0553b3d6e1e96e095a0ac1b0d0636f34446f8e6a1e91caa24",
+      "bytes": 27051,
+      "sha256": "3bf0f5c1442a8a68296f973fd01e564cf9984e9333265d737fbe01c001fedb31",
       "mode": "0644"
     },
     {
