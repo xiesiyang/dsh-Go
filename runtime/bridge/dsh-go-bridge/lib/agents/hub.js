@@ -84,6 +84,10 @@ const CONTEXT_MOVES = new Set(['turn.end', 'compaction.end', 'model.changed']);
 const notesOf = event => {
   switch (event.type) {
     case 'assistant.delta': return { k: `a/${event.attemptId}` };
+    case 'assistant.message':
+      return event.parentCallId === undefined && event.attemptId !== undefined && event.canonical !== false
+        ? { x: `a/${event.attemptId}` }
+        : undefined;
     case 'assistant.attempt.end': return { x: `a/${event.attemptId}` };
     case 'tool.output': return { k: `o/${event.parentCallId ?? ''}/${event.callId}` };
     case 'tool.result': return { x: `o/${event.parentCallId ?? ''}/${event.callId}` };
@@ -208,9 +212,12 @@ export class AgentHub {
   #baseCommands = new Map();
   #agyOauthStatus;
   #mcpServers;
+  #mcpLenders;
+  #onSessionEvent;
   #mcpKeys = new Map(); // hub key -> the MCP key its reopened sessions keep
   #channels;
   #channelOps = Promise.resolve(); // one channel change at a time: each reads, then writes, several stores
+  #prefsOps = new Map(); // backendId -> tail promise serializing non-ephemeral backend prefs preservation
   #disposed = false;
   #peers; // how its sessions talk to each other, when the host lets them
   #peerServer;
@@ -231,15 +238,20 @@ export class AgentHub {
 
   /**
    * `mcpServers(cwd, key)`: MCP servers a session opened in `cwd` gets (ask_dsh); `key` survives reopening it in this hub.
+   * `mcpLenders`: optional per-session MCP lenders with lifecycle hooks (`lend(cwd, mcpKey)` -> `{ servers, bind?, onTurnStart?, onTurnEnd?, onCancel?, end? }`).
    * `peers`: its sessions may talk to each other, and to those of these further drivers (peers.js).
    */
-  constructor({ dataRoot, logger, appVersion, maxLive, idleMs, installTimeoutMs, load, gatewayFactory, mcpServers, peers, cliEnv, wslScanner } = {}) {
+  constructor({ dataRoot, logger, appVersion, maxLive, idleMs, installTimeoutMs, load, gatewayFactory, mcpServers, mcpLenders, onSessionEvent, peers, cliEnv, wslScanner } = {}) {
     // Native phone launchers set these paths; an observer's platform cannot identify this host.
     this.#phone = Boolean(process.env.DSH_GO_RUNTIME_ROOT?.trim() || process.env.DSH_GO_OHOS_NATIVE_LIBRARY_DIR?.trim());
     // Phone launchers run inside the OS app sandbox, even when parent Node has a non-root UID
     // (Android Direct mode spawns native CLIs under proot -0 fake root). Claude Code refuses
     // bypassPermissions under UID 0 unless IS_SANDBOX is set.
-    if (this.#phone) process.env.IS_SANDBOX ??= '1';
+    if (this.#phone) {
+      process.env.IS_SANDBOX ??= '1';
+      // Phone handoff waits up to 11 min; raise Claude CLI's MCP tool timeout without setting server.env.
+      process.env.MCP_TOOL_TIMEOUT ??= '660000';
+    }
     this.#dataRoot = dataRoot;
     this.#custom = new CustomAcpAgents(dataRoot);
     this.#cliPaths = new CliPaths(dataRoot);
@@ -255,6 +267,8 @@ export class AgentHub {
     this.#load = load ?? (() => import(VENDOR.href));
     this.#gatewayFactory = gatewayFactory ?? (() => import('./gateway.js'));
     this.#mcpServers = mcpServers;
+    this.#mcpLenders = Array.isArray(mcpLenders) ? mcpLenders.filter(lender => typeof lender?.lend === 'function') : [];
+    this.#onSessionEvent = typeof onSessionEvent === 'function' ? onSessionEvent : undefined;
     if (peers) {
       this.#peers = new Peers([this.#driver(), ...peers], { logger });
       this.#peerDefaults = new PeerDefaults(dataRoot);
@@ -607,7 +621,7 @@ export class AgentHub {
       if (this.#disposed) throw new AgentError('disposed', 'agent hub is closed');
     }
 
-    const shouldRefreshWsl = refresh && (only === undefined || wsl === true) && !fast;
+    const shouldRefreshWsl = refresh && (only === undefined || wsl === true);
     const wslPromise = includeWsl
       ? this.#wslScanner.scan({ enabled: this.#scanWsl, refresh: shouldRefreshWsl, fast }).catch(() => ({
         available: false,
@@ -1113,7 +1127,9 @@ export class AgentHub {
   }
 
   async #installBackend(backend, module, job) {
+    const envSnapshot = await this.#cliEnv.resolve().catch(() => undefined);
     const result = await installAgent(backend.id, module, this.#dataRoot, {
+      env: envSnapshot?.env,
       signal: this.#stopInstall.signal,
       installTimeoutMs: this.#installTimeoutMs,
       verify: async () => {
@@ -1234,11 +1250,11 @@ export class AgentHub {
     }
   }
 
-  async #start({ backendId, target, locale, mode, waitForSlot = false, requesterKey }) {
+  async #start({ backendId, target, locale, mode, waitForSlot = false, requesterKey, persistPrefs = true }) {
     // Removing a registration only prevents future processes, not reattachment.
     const requestedKey = target.kind === 'resume' ? `${backendId}/${target.sessionId}` : undefined;
     if (this.#live.has(requestedKey)) {
-      if (mode) await this.#applyStartMode(requestedKey, mode, true);
+      if (mode) await this.#applyStartMode(requestedKey, mode, true, { persistPrefs });
       return requestedKey;
     }
     await this.settings();
@@ -1276,28 +1292,70 @@ export class AgentHub {
     const cwd = target.kind === 'create' ? target.cwd : target.cwd ?? process.cwd();
     const mcpKey = this.#mcpKeys.get(requestedKey) ?? randomUUID();
     const own = await this.#mcpServers?.(cwd, mcpKey), lent = await this.#peerServer?.lend();
-    const servers = lent ? [...own ?? [], lent.server] : own;
+    const leases = [];
+    let leasesEnded = false;
+    const endLeases = () => {
+      if (leasesEnded) return;
+      leasesEnded = true;
+      lent?.end();
+      for (const lease of leases) this.#notifyLease(lease, 'end');
+    };
+    const seenNames = new Set();
+    const merged = [];
+    const addServer = server => {
+      if (!server || typeof server.name !== 'string' || !server.name || seenNames.has(server.name)) return;
+      seenNames.add(server.name);
+      merged.push(server);
+    };
+    for (const server of own ?? []) addServer(server);
+    if (lent?.server) addServer(lent.server);
+    for (const lender of this.#mcpLenders) {
+      let lease;
+      try { lease = await lender.lend(cwd, mcpKey); }
+      catch (error) {
+        this.#logger?.warn?.(`agents: mcp lender failed (${cleanAgentDiagnostic(error?.message ?? error)})`);
+        continue;
+      }
+      if (!lease) continue;
+      leases.push(lease);
+      if (Array.isArray(lease.servers)) {
+        for (const server of lease.servers) addServer(server);
+      }
+    }
+    const servers = merged.length > 0 ? merged : own;
     await this.#cliPaths.all().catch(() => {});
     const envSnapshot = await this.#cliEnv.resolve().catch(() => undefined);
+    if (this.#disposed) {
+      endLeases();
+      throw new AgentError('disposed', 'agent hub is closed');
+    }
+    const ephemeralPrefs = persistPrefs === false && backendId === 'codex'
+      ? this.#sessionOnlyCodexPrefs(backendId)
+      : undefined;
     let session;
-    try { session = await backend.open(target, this.#host(backendId, cwd, locale, servers, { envSnapshot })); }
-    catch (error) { lent?.end(); throw error; }
+    try {
+      const host = this.#host(backendId, cwd, locale, servers, { envSnapshot });
+      session = ephemeralPrefs ? await backend.open(target, host, { prefs: ephemeralPrefs }) : await backend.open(target, host);
+    }
+    catch (error) { endLeases(); throw error; }
     const key = `${backendId}/${session.ref.sessionId}`;
-    lent?.bind(key);
     if (this.#live.has(key)) {
-      lent?.end();
+      endLeases();
       // The backend resolved the target to a session that is already live.
       await this.#disposeSession(key, session);
-      if (mode) await this.#applyStartMode(key, mode, true);
+      if (mode) await this.#applyStartMode(key, mode, true, { persistPrefs });
       return key;
     }
+    lent?.bind(key);
+    for (const lease of leases) this.#notifyLease(lease, 'bind', key);
     const startedAt = Date.now();
     const live = {
-      key, backendId, label: backend.descriptor?.label ?? backendId, session, viaGateway, feed: this.node.feed(`s/${key}`, { maxEntries: MAX_LOG }), awaited: 0, claiming: Boolean(waitForSlot), settled: new Map(), lent, images: new Map(), submissions: new Map(), clients: new Set(), lastActive: startedAt, startedAt,
+      // Reserve one feed slot for the single compacted host.state entry so logOf(live) still retains MAX_LOG events.
+      key, backendId, label: backend.descriptor?.label ?? backendId, session, viaGateway, ephemeralPrefs: Boolean(ephemeralPrefs), feed: this.node.feed(`s/${key}`, { maxEntries: MAX_LOG + 1 }), awaited: 0, claiming: Boolean(waitForSlot), settled: new Map(), lent, leases, endLeases, images: new Map(), submissions: new Map(), clients: new Set(), lastActive: startedAt, startedAt,
       staged: new StagedImages(), inputImages: new Map(), cost: new SessionCost(), asks: new Asks(() => this.#peers?.asking()),
       instructionFiles: new Map(),
       queue: [], // ACP only: inputs waiting for the turn to end, oldest first ({input, staged, sent})
-      model: null, title: null,
+      model: null, effort: undefined, title: null,
       desiredMode: undefined, autoApprove: false, syntheticBypass: false, autoApprovedIds: new Set(), pendingPermissions: new Map(), modeEvents: 0,
       instanceId: randomUUID(), turnToken: 0, activeTurn: null, openTurns: new Map(), cancellation: undefined,
       tellsContext: false, contextReads: 0,
@@ -1312,14 +1370,15 @@ export class AgentHub {
       if (this.#disposed) throw new AgentError('disposed', 'agent hub is closed');
     } catch (error) {
       live.unsubscribe?.();
-      lent?.end();
+      endLeases();
       this.node.feeds.delete(`s/${key}`);
       await this.#disposeSession(key, session);
       throw error;
     }
     // Publish only a complete seed, then the buffered events past it.
     const watermark = history.reduce((max, event) => (event.seq === undefined ? max : Math.max(max, event.seq)), -Infinity);
-    this.#updateTurns(live, history);
+    this.#updateTurns(live, history, { notify: false });
+    if (live.activeTurn) this.#notifyLeases(live, 'onTurnStart', { ...live.activeTurn, instanceId: live.instanceId });
     this.#updateMetadata(live, history);
     this.#trackPermissions(live, history);
     live.cost.accept(history);
@@ -1337,14 +1396,16 @@ export class AgentHub {
     this.#readContext(live);
     const savedMode = mode === undefined && target.kind === 'resume' ? await this.#sessionModes.get(key) : undefined;
     const targetMode = mode ?? savedMode;
-    if (targetMode) await this.#applyStartMode(key, targetMode, mode !== undefined);
+    if (targetMode) await this.#applyStartMode(key, targetMode, mode !== undefined, { persistPrefs });
     if (this.#idleMs === 0) this.#reap();
     return key;
   }
 
-  async #applyStartMode(key, mode, explicit) {
-    try { await this.setMode(key, mode); }
-    catch (error) {
+  async #applyStartMode(key, mode, explicit, { persistPrefs = true } = {}) {
+    try {
+      const apply = () => this.setMode(key, mode);
+      await (persistPrefs ? apply() : this.#preservingPrefs(key, apply));
+    } catch (error) {
       this.#logger?.warn?.(`agents: ${key} did not take ${explicit ? 'initial' : 'saved'} mode ${mode} (${cleanAgentDiagnostic(error?.message ?? error)})`);
     }
   }
@@ -1428,6 +1489,11 @@ export class AgentHub {
       .sort((a, b) => b.lastActive - a.lastActive)
       .map(live => ({ key: live.key, ...this.#describe(live),
         lastActive: live.lastActive, clients: live.clients.size + live.feed.readers.size, startedAt: live.startedAt }));
+  }
+
+  /** Whether an install or host sign-in is actively running and should not be interrupted by restart-idle. */
+  busy() {
+    return this.#installing.size > 0 || this.#login.busy;
   }
 
   async settings(update) {
@@ -1619,6 +1685,7 @@ export class AgentHub {
     });
     live.cancellation = record;
     live.stoppedTurn = record.turn;
+    this.#notifyLeases(live, 'onCancel');
     if (cause === 'interrupt') this.#discardQueue(live);
     this.#publish(live, [request]);
     return record.promise;
@@ -1656,7 +1723,22 @@ export class AgentHub {
   }
 
   async setModel(key, model) {
-    return this.#capability(key, 'models', 'cannot switch models').set({ model });
+    if (!this.#live.has(key) && key.startsWith('dsh/') && this.#peers?.describe(key)) {
+      const result = await this.#peers.setModel(key, model);
+      if (result !== undefined) return result;
+      throw new AgentError('unsupported', 'cannot switch models');
+    }
+    const live = this.#require(key);
+    const prevModel = live.model;
+    const result = await this.#capability(key, 'models', 'cannot switch models').set({ model });
+    if (this.#live.get(key) === live) {
+      if (live.model === prevModel) {
+        const current = live.session.capabilities.models?.current?.()?.model;
+        live.model = current && current !== prevModel ? current : model;
+      }
+      this.#peers?.asking();
+    }
+    return result;
   }
 
   async setMode(key, mode) {
@@ -1729,7 +1811,19 @@ export class AgentHub {
   }
 
   async setEffort(key, effort) {
-    return this.#capability(key, 'effort', 'has no effort levels').set(effort);
+    if (!this.#live.has(key) && key.startsWith('dsh/') && this.#peers?.describe(key)) {
+      const result = await this.#peers.setEffort(key, effort);
+      if (result !== undefined) return result;
+      throw new AgentError('unsupported', 'has no effort levels');
+    }
+    const live = this.#require(key);
+    const prevEffort = live.effort;
+    const result = await this.#capability(key, 'effort', 'has no effort levels').set(effort);
+    if (this.#live.get(key) === live) {
+      if (live.effort === prevEffort) live.effort = effort ?? null;
+      this.#peers?.asking();
+    }
+    return result;
   }
 
   async compact(key) {
@@ -1842,6 +1936,9 @@ export class AgentHub {
   /** Signs a backend's CLI in on this host, before any session (login.js). */
   async authBackend(backend, action, loginId, force = false, code = undefined, provider = undefined, type = undefined) {
     if (this.#disposed) throw new AgentError('disposed', 'agent hub is closed');
+    if (!this.#cliEnv.lastResolvedAt && (process.env[pathKeyOf(process.env)] ?? '') !== '') {
+      await this.#cliEnv.resolve().catch(() => {});
+    }
     const result = await this.#login.auth(backend, action, loginId, force, code, provider, type);
     if (backend === 'acp:agy' && action === 'status' && loginId === undefined
       && (result?.auth === 'ok' || result?.auth === 'missing')) {
@@ -1882,7 +1979,15 @@ export class AgentHub {
     clearInterval(this.#reaper);
     this.#neighbours?.dispose();
     this.#stopInstall.abort();
-    await Promise.all([this.#opening, this.#channelOps, this.#settings.pending, this.#cliPaths.pending, this.#sessionModes.pending, this.#peerDefaults?.pending, ...this.#detecting, ...this.#querying, ...[...this.#installing.values()].map(job => job.promise.catch(() => {})), this.#login.dispose(), ...[...this.#live.keys()].map(key => this.close(key))]);
+    const probes = [...this.#detecting, ...this.#querying];
+    let probeTimer;
+    const probeGrace = probes.length > 0
+      ? Promise.race([
+          Promise.all(probes),
+          new Promise(resolve => { probeTimer = setTimeout(resolve, 5_000); probeTimer.unref?.(); }),
+        ]).finally(() => clearTimeout(probeTimer))
+      : undefined;
+    await Promise.all([this.#opening, this.#channelOps, ...this.#prefsOps.values(), this.#settings.pending, this.#cliPaths.pending, this.#sessionModes.pending, this.#peerDefaults?.pending, probeGrace, ...[...this.#installing.values()].map(job => job.promise.catch(() => {})), this.#login.dispose(), ...[...this.#live.keys()].map(key => this.close(key))]);
     await Promise.all(this.#closing);
     await this.#gateway?.close().catch(() => {});
     await this.#peerServer?.close();
@@ -1941,6 +2046,12 @@ export class AgentHub {
     if (batch.length > 0) {
       this.#publish(live, this.#withContext(live, batch));
       if (this.#peers) this.#tellPeers(live, batch);
+      if (this.#onSessionEvent) {
+        const info = { key: live.key, backendId: live.backendId, cwd: live.session?.cwd };
+        for (const event of batch) {
+          try { this.#onSessionEvent(info, event); } catch {}
+        }
+      }
       if (batch.some(event => CONTEXT_MOVES.has(event.type))) this.#readContext(live);
       if (this.#idle(live) || this.#parkable(live)) this.#notifySlot();
     }
@@ -2128,10 +2239,11 @@ export class AgentHub {
     live.feed.append(event, notesOf(event));
   }
 
-  /** What clients get beside the events goes to feed readers as an entry of its own, when it changed. */
+  /** What clients get beside the events goes to feed readers as an entry of its own, when it changed or was trimmed out. */
   #tellState(live, { instanceId, activeTurn, cost }) {
     const state = { type: 'host.state', instanceId, activeTurn, cost }, text = JSON.stringify(state);
-    if (text === live.state) return;
+    const pos = live.feed.keys.get('host.state')?.at(-1);
+    if (text === live.state && pos !== undefined && live.feed.entries.has(pos)) return;
     live.state = text;
     this.#log(live, state);
   }
@@ -2174,19 +2286,24 @@ export class AgentHub {
   /** This hub's sessions as peers. */
   #driver() {
     const live = key => this.#live.get(key);
-    const agents = async () => {
+    const agents = async ({ passive = false } = {}) => {
       // Detecting an agent may start it, so what was last seen is good enough.
+      // Passive presence refreshes (`rooms.look()` -> `peers.around()`) never trigger a cold scan.
       let rows = await this.list({ only: [] });
-      if (rows.every(row => row.installed === undefined)) rows = await this.list();
+      if (!passive && rows.every(row => row.installed === undefined)) rows = await this.list();
       return rows.filter(row => row.installed && row.auth !== 'missing').map(({ id, label }) => ({ id, label }));
     };
     const resting = ({ session, activeTurn, queue, cancellation }) => session.status === 'idle' && !activeTurn && queue.length === 0 && !cancellation;
-    const describe = ({ key, backendId, label, title, session, asks, desiredMode, syntheticBypass }) => {
+    const describe = ({ key, backendId, label, title, model, effort, session, asks, desiredMode, syntheticBypass }) => {
       const asked = asks.list();
       const mode = desiredMode ?? session.capabilities.modes?.current?.();
+      const currentModel = model ?? session.capabilities.models?.current?.()?.model;
+      const currentEffort = effort !== undefined ? effort : session.capabilities.effort?.current?.();
       return {
         key, agent: backendId, label, title, cwd: session.cwd, busy: session.status !== 'idle',
         ...(mode ? { mode } : {}),
+        ...(currentModel ? { model: currentModel } : {}),
+        ...(currentEffort ? { effort: currentEffort } : {}),
         ...(syntheticBypass ? { syntheticBypass: true } : {}),
         ...(session.status === 'requires-action' || asked.length > 0 ? { waiting: true } : {}),
         ...(asked.length > 0 ? { asks: asked } : {}),
@@ -2201,18 +2318,31 @@ export class AgentHub {
     return {
       owns: key => !key.startsWith('dsh/'),
       agents,
-      open: async (backendId, cwd, sessionId, { mode, requesterKey } = {}) => {
+      open: async (backendId, cwd, sessionId, { mode, model, effort, requesterKey } = {}) => {
         const key = await this.start({
           backendId,
           target: { kind: sessionId ? 'resume' : 'create', cwd: cwd ?? process.cwd(), ...(sessionId ? { sessionId } : {}) },
           ...(mode ? { mode } : {}),
           waitForSlot: true,
           requesterKey,
+          persistPrefs: false,
         });
         try {
           if (!sessionId) {
             const defaults = await this.#peerDefaults.of(backendId);
-            await this.#setUp(key, mode ? { model: defaults.model, effort: defaults.effort } : defaults);
+            const targetModel = model ?? defaults.model;
+            const targetEffort = effort ?? defaults.effort;
+            await this.#setUp(key, {
+              ...(targetModel ? { model: targetModel } : {}),
+              ...(!mode && defaults.mode ? { mode: defaults.mode } : {}),
+              ...(targetEffort ? { effort: targetEffort } : {}),
+            });
+          } else if (model || effort) {
+            const current = live(key) ? describe(live(key)) : undefined;
+            await this.#setUp(key, {
+              ...(model && current?.model !== model ? { model } : {}),
+              ...(effort && current?.effort !== effort ? { effort } : {}),
+            });
           }
           return key;
         } finally {
@@ -2227,7 +2357,7 @@ export class AgentHub {
         if (!(await agents()).some(({ id }) => id === backendId)) return undefined;
         const targetCwd = folder ?? this.#closedLogs.get(key)?.cwd ?? fallbackCwd ?? process.cwd();
         try {
-          const resumed = await this.start({ backendId, target: { kind: 'resume', sessionId, cwd: targetCwd }, waitForSlot: true, requesterKey });
+          const resumed = await this.start({ backendId, target: { kind: 'resume', sessionId, cwd: targetCwd }, waitForSlot: true, requesterKey, persistPrefs: false });
           setImmediate(() => unclaim(resumed));
           return resumed;
         } catch (error) {
@@ -2237,7 +2367,9 @@ export class AgentHub {
       },
       unclaim,
       waitingChanged: () => this.#notifySlot(),
-      setMode: (key, mode) => this.setMode(key, mode),
+      setMode: (key, mode) => this.#preservingPrefs(key, () => this.setMode(key, mode)),
+      setModel: (key, model) => this.#preservingPrefs(key, () => this.setModel(key, model)),
+      setEffort: (key, effort) => this.#preservingPrefs(key, () => this.setEffort(key, effort)),
       deliver: (key, clientMessageId, text, pictures = []) => {
         const images = this.#seen(live(key), pictures);
         return this.submit(key, { text, clientMessageId, ...(images.length > 0 ? { images } : {}) }, 'followup');
@@ -2268,9 +2400,69 @@ export class AgentHub {
     return images;
   }
 
+  /**
+   * Session-isolated Codex prefs store for Hive/peer seats: reads the host's real defaults,
+   * but drops per-session model/effort/mode/plan/lastSession writes so one seat's override
+   * never mutates the host's shared Codex defaults.
+   */
+  #sessionOnlyCodexPrefs(backendId) {
+    if (typeof this.#vendor?.fileCodexPrefs !== 'function') return undefined;
+    const shared = this.#vendor.fileCodexPrefs(this.#dataDir(backendId), this.#debug);
+    return {
+      read: () => shared.read(),
+      write: patch => {
+        if (!patch || typeof patch !== 'object') return;
+        const { model: _model, effort: _effort, mode: _mode, plan: _plan, lastSession: _lastSession, ...rest } = patch;
+        if (Object.keys(rest).length > 0) shared.write(rest);
+      },
+      touch: id => shared.touch(id),
+      forget: id => shared.forget(id),
+    };
+  }
+
+  /**
+   * Guard Hive/peer setting changes on sessions backed by shared prefs files (e.g. Claude seats
+   * or pre-existing Codex chat sessions bound to a seat) so per-seat overrides do not persist
+   * into the host's shared backend prefs.json.
+   */
+  async #preservingPrefs(key, fn) {
+    const live = this.#live.get(key);
+    if (!live || live.ephemeralPrefs) return fn();
+    const factory = live.backendId === 'codex'
+      ? this.#vendor?.fileCodexPrefs
+      : live.backendId === 'claude'
+      ? this.#vendor?.fileClaudePrefs
+      : undefined;
+    if (typeof factory !== 'function') return fn();
+    const backendId = live.backendId;
+    const prev = this.#prefsOps.get(backendId) ?? Promise.resolve();
+    const op = prev.catch(() => {}).then(async () => {
+      const store = factory(this.#dataDir(backendId), this.#debug);
+      const before = store.read();
+      try {
+        return await fn();
+      } finally {
+        const after = store.read();
+        const restore = {};
+        for (const field of ['model', 'effort', 'mode', 'plan', 'permissionMode']) {
+          if (after[field] !== before[field]) restore[field] = before[field] ?? null;
+        }
+        if (Object.keys(restore).length > 0) store.write(restore);
+      }
+    });
+    const tail = op.catch(() => {});
+    this.#prefsOps.set(backendId, tail);
+    tail.finally(() => { if (this.#prefsOps.get(backendId) === tail) this.#prefsOps.delete(backendId); });
+    return op;
+  }
+
   /** A session another agent opened starts as the person's own new ones do; what it cannot take is left. */
   async #setUp(key, { model, mode, effort } = {}) {
-    for (const [what, value, set] of [['model', model, () => this.setModel(key, model)], ['mode', mode, () => this.setMode(key, mode)], ['effort', effort, () => this.setEffort(key, effort)]]) {
+    for (const [what, value, set] of [
+      ['model', model, () => this.#preservingPrefs(key, () => this.setModel(key, model))],
+      ['mode', mode, () => this.#preservingPrefs(key, () => this.setMode(key, mode))],
+      ['effort', effort, () => this.#preservingPrefs(key, () => this.setEffort(key, effort))],
+    ]) {
       if (value) await Promise.resolve().then(set).catch(error => this.#logger?.warn?.(`agents: ${key} did not take its usual ${what} (${cleanAgentDiagnostic(error.message)})`));
     }
   }
@@ -2299,7 +2491,7 @@ export class AgentHub {
     this.#closedLogs.delete(live.key);
     this.#closedLogs.set(live.key, { cwd: live.session.cwd, messages: peerMessagesOf(logOf(live)).slice(-CLOSED_LOG_MESSAGES) });
     if (this.#closedLogs.size > CLOSED_LOGS) this.#closedLogs.delete(this.#closedLogs.keys().next().value);
-    live.lent?.end();
+    live.endLeases?.();
     if (park) this.#peers?.parked(live.key); else this.#peers?.gone(live.key);
     live.feed.append({ type: 'host.closed', reason });
     this.node.feeds.delete(`s/${live.key}`);
@@ -2309,7 +2501,18 @@ export class AgentHub {
 
   #updateMetadata(live, batch) {
     for (const event of batch) {
-      if ((event.type === 'session.ready' || event.type === 'model.changed') && event.model !== undefined) live.model = event.model;
+      if ((event.type === 'session.ready' || event.type === 'model.changed') && event.model !== undefined) {
+        const changed = live.model !== event.model;
+        live.model = event.model;
+        if (changed) this.#peers?.asking();
+      }
+      if (event.type === 'effort.changed') {
+        const nextEffort = event.effort !== undefined ? event.effort : event.level;
+        if (nextEffort !== undefined && live.effort !== nextEffort) {
+          live.effort = nextEffort;
+          this.#peers?.asking();
+        }
+      }
       if ((event.type === 'session.ready' || event.type === 'session.title') && event.title !== undefined) live.title = event.title;
     }
   }
@@ -2325,26 +2528,51 @@ export class AgentHub {
     if (live.session.status === 'disposed') live.asks.clear();
   }
 
-  #updateTurns(live, batch) {
+  #updateTurns(live, batch, { notify = true } = {}) {
     for (const event of batch) {
+      if (event.parentCallId !== undefined) continue;
       if (event.type === 'turn.start') {
         const previous = live.openTurns.get(event.turn);
         if (previous) previous.ambiguous = true;
         live.activeTurn = { turn: event.turn, turnToken: ++live.turnToken };
         live.openTurns.set(event.turn, { turnToken: live.turnToken, ambiguous: previous !== undefined });
+        if (notify && event.parentCallId === undefined) {
+          this.#notifyLeases(live, 'onTurnStart', { ...live.activeTurn, instanceId: live.instanceId });
+        }
       } else if (event.type === 'turn.end') {
         const ended = live.openTurns.get(event.turn);
         // An ambiguous number stays open: no later end can say which start it closes.
-        if (!ended || ended.ambiguous) continue;
-        live.openTurns.delete(event.turn);
-        if (live.activeTurn?.turnToken === ended.turnToken) live.activeTurn = null;
-        const cancellation = live.cancellation;
-        if (cancellation?.target.turnToken === ended.turnToken && !cancellation.turnState?.ambiguous) {
-          cancellation.ended = true;
-          if (cancellation.receipt?.outcome === 'confirmed') live.cancellation = undefined;
+        if (ended && !ended.ambiguous) {
+          live.openTurns.delete(event.turn);
+          if (live.activeTurn?.turnToken === ended.turnToken) live.activeTurn = null;
+          const cancellation = live.cancellation;
+          if (cancellation?.target.turnToken === ended.turnToken && !cancellation.turnState?.ambiguous) {
+            cancellation.ended = true;
+            if (cancellation.receipt?.outcome === 'confirmed') live.cancellation = undefined;
+          }
+        }
+        if (notify && event.parentCallId === undefined) {
+          this.#notifyLeases(live, 'onTurnEnd', event.reason?.kind === 'completed' ? 'completed' : 'other');
         }
       }
     }
+  }
+
+  #notifyLease(lease, method, ...args) {
+    const fn = lease?.[method];
+    if (typeof fn !== 'function') return;
+    try {
+      const result = fn.apply(lease, args);
+      if (result && typeof result.then === 'function') {
+        result.catch(error => this.#logger?.warn?.(`agents: mcp lender ${method} failed (${cleanAgentDiagnostic(error?.message ?? error)})`));
+      }
+    } catch (error) {
+      this.#logger?.warn?.(`agents: mcp lender ${method} failed (${cleanAgentDiagnostic(error?.message ?? error)})`);
+    }
+  }
+
+  #notifyLeases(live, method, ...args) {
+    for (const lease of live.leases ?? []) this.#notifyLease(lease, method, live.key, ...args);
   }
 
   #targets(live, target) {
