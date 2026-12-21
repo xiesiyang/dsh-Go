@@ -6,15 +6,21 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
+import 'package:dsh_app/desktop/platform.dart';
 import 'package:dsh_app/state/agent_backend_state.dart';
 import 'package:dsh_app/state/agent_transcript_cache.dart';
+import 'package:dsh_app/state/attachments.dart';
+import 'package:dsh_app/state/composer_quote.dart';
 import 'package:dsh_app/state/connection_state.dart';
+import 'package:dsh_app/state/draft_store.dart';
 import 'package:dsh_app/state/engine_settings_state.dart';
 import 'package:dsh_app/state/hosts_state.dart';
 import 'package:dsh_app/state/sessions_state.dart';
 import 'package:dsh_app/state/settings_state.dart';
 import 'package:dsh_app/ui/chat/agent_chat_screen.dart';
+import 'package:dsh_app/ui/chat/composer.dart';
 import 'package:dsh_app/ui/theme/app_icons.dart';
 import 'package:dsh_client/dsh_client.dart';
 import 'package:dsh_client/src/hive/node.dart';
@@ -66,6 +72,8 @@ class _FeedSocket extends StreamView<dynamic> implements WebSocket {
           ok(server.attachView(feed: req['feed'] == true));
         }
       case 'open':
+        final handler = server.onOpen;
+        if (handler != null) return handler(req, this);
         ok(server.attachView(feed: req['feed'] == true));
       case 'cancel':
         server.cancelTargets.add(req['target']);
@@ -98,6 +106,7 @@ class _FakeFeedHost {
   final cancelTargets = <Object?>[];
   final legacyEvents = <Map<String, Object?>>[];
   void Function(Map<String, Object?> req, _FeedSocket socket)? onAttach;
+  void Function(Map<String, Object?> req, _FeedSocket socket)? onOpen;
   Map<String, Object?>? activeTurn;
   String status = 'idle';
   _FeedSocket? lastSocket;
@@ -164,6 +173,246 @@ AgentTranscriptCache _memoryCache() => AgentTranscriptCache(root: () => Future.e
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  group('saved agent conversations', () {
+    const summary = AgentSessionSummary(id: 'saved', cwd: '/work', title: 'Saved');
+    const cached = {'type': 'user.message', 'text': 'original prompt', 'seq': 1};
+    late _FakeFeedHost host;
+    late DshClient client;
+    late AgentTranscriptCache cache;
+    late ProviderContainer container;
+    AgentChatController controller() => container.read(agentChatProvider.notifier);
+    Iterable<String> operations() => host.requests.map((r) => r['op'] as String);
+
+    Future<void> showChat(WidgetTester tester, String id, {bool kept = true, bool restore = true}) async {
+      usePhoneView(tester);
+      SharedPreferences.setMockInitialValues({
+        if (restore)
+          'agent_session.ssh.$id.claude': jsonEncode({'sessionId': 'saved', 'cwd': '/work', 'title': 'Saved'}),
+      });
+      host = _FakeFeedHost(sessionId: 'saved', supportsLinks: false);
+      host.onAttach = (req, socket) => socket.send({
+        'id': req['id'],
+        'ok': false,
+        'error': {'code': 'not-live', 'message': 'closed'},
+      });
+      host.legacyEvents.addAll([
+        cached,
+        {
+          'type': 'assistant.message',
+          'attemptId': 'a1',
+          'canonical': true,
+          'seq': 2,
+          'blocks': [
+            {'type': 'text', 'text': 'finished offline'},
+          ],
+        },
+      ]);
+      client = host.client();
+      cache = _memoryCache();
+      if (kept) cache.write('ssh.$id', host.key, [cached]);
+      await tester.pumpWidget(
+        testApp(
+          const AgentChatScreen(),
+          overrides: [
+            activeHostProvider.overrideWith(() => _FixedHost(HostRef.ssh(id))),
+            agentBackendChoiceProvider.overrideWith(() => _FixedChoice('claude')),
+            agentTranscriptCacheProvider.overrideWithValue(cache),
+            localConnectionProvider.overrideWith(NoLocalEngine.new),
+            sessionsProvider.overrideWith(() => FakeSessions()),
+            engineSettingsProvider.overrideWith(_NoEngineSettings.new),
+            agentBackendsProvider.overrideWith((ref) async => null),
+            settingsProvider.overrideWith(() => TestSettings()),
+            activeConnectionProvider.overrideWithValue(
+              AsyncData(HostConnection(client: client, isLocal: false, kind: HostKind.ssh, hostId: id)),
+            ),
+          ],
+        ),
+      );
+      await pumpFrames(tester);
+      container = ProviderScope.containerOf(tester.element(find.byType(AgentChatScreen)));
+    }
+
+    Future<void> finish(WidgetTester tester) async {
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(seconds: 3));
+      await cache.flush();
+      await client.close();
+    }
+
+    testWidgets('a phone wakes once without a prompt and restores the draft with no keyboard', (tester) async {
+      await showChat(tester, 'wake', restore: false);
+      const key = 'agent:ssh.wake:claude:claude/saved';
+      final file = DraftAttachment(name: 'note.txt', bytes: Uint8List(1));
+      container.read(draftStoreProvider.notifier).save(key, 'unsent', [file]);
+      container.read(composerQuoteProvider.notifier).set(key, 'quoted');
+      await controller().resume(summary);
+      await pumpFrames(tester);
+      expect(container.read(agentChatProvider).items, hasLength(1));
+      expect(find.byType(Composer), findsNothing);
+      expect(operations(), isNot(contains('open')));
+      late VoidCallback complete;
+      host.onOpen = (req, socket) {
+        expect(req['target'], {'kind': 'resume', 'sessionId': 'saved', 'cwd': '/work'});
+        complete = () => socket.send({'id': req['id'], 'ok': true, 'result': host.attachView(feed: false)});
+      };
+      await tester.tap(find.text('唤醒并同步会话'));
+      await tester.tap(find.text('唤醒并同步会话'));
+      await pumpFrames(tester);
+      expect(container.read(agentChatProvider).waking, isTrue);
+      expect(find.byType(Composer), findsNothing);
+      complete();
+      await pumpFrames(tester);
+      final view = container.read(agentChatProvider);
+      expect(view.session?.key, host.key);
+      expect(view.title, summary.title);
+      expect(view.items.whereType<AssistantChatItem>().single.text, 'finished offline');
+      expect(operations().where((op) => ['preview', 'open', 'submit'].contains(op)), ['open']);
+      final composer = tester.widget<Composer>(find.byType(Composer));
+      expect(composer.controller.text, 'unsent');
+      expect(composer.hasAttachments, isTrue);
+      expect(container.read(composerQuoteProvider)[key], 'quoted');
+      expect(composer.focusNode!.hasFocus, isFalse);
+      await finish(tester);
+    });
+
+    for (final restore in [true, false]) {
+      testWidgets('no cache: wait for a tap, then attach if already live (restore: $restore)', (tester) async {
+        await showChat(tester, 'uncached-$restore', kept: false, restore: restore);
+        if (!restore) await controller().resume(summary);
+        await pumpFrames(tester);
+        expect(find.text('会话已休眠，唤醒后可查看历史消息'), findsOneWidget);
+        host.onAttach = null;
+        await tester.tap(find.text('唤醒并同步会话'));
+        await pumpFrames(tester);
+        expect(find.byType(Composer), findsOneWidget);
+        expect(container.read(agentChatProvider).session?.key, host.key);
+        expect(operations().where((op) => ['preview', 'open', 'submit'].contains(op)), isEmpty);
+        await finish(tester);
+      });
+    }
+
+    testWidgets('failed wake retries in place, a missing session stays read-only after dismissal', (tester) async {
+      await showChat(tester, 'wake-error');
+      var code = 'too-many-sessions';
+      host.onOpen = (req, socket) => socket.send({
+        'id': req['id'],
+        'ok': false,
+        'error': {'code': code, 'message': 'cannot open'},
+      });
+      await tester.tap(find.text('唤醒并同步会话'));
+      await pumpFrames(tester);
+      expect(find.text('重试'), findsNothing);
+      code = 'not-found';
+      await tester.tap(find.text('重新唤醒'));
+      await pumpFrames(tester);
+      controller().dismissError();
+      await pumpFrames(tester);
+      expect(container.read(agentChatProvider).asleep, isFalse);
+      expect(find.byType(Composer), findsNothing);
+      expect(find.text('唤醒并同步会话'), findsNothing);
+      expect(operations().where((op) => op == 'open'), hasLength(2));
+      await finish(tester);
+    });
+
+    testWidgets('a disconnected phone only checks for a live session when reconnecting', (tester) async {
+      await showChat(tester, 'wake-reconnect');
+      await host.lastSocket!.close();
+      await pumpFrames(tester);
+      expect(container.read(agentChatProvider).connected, isFalse);
+      expect(find.text('唤醒并同步会话'), findsNothing);
+      await tester.pump(const Duration(seconds: 2));
+      await pumpFrames(tester);
+      expect(find.text('唤醒并同步会话'), findsOneWidget);
+      expect(operations().where((op) => op == 'attach'), hasLength(2));
+      expect(operations().where((op) => ['preview', 'open', 'submit'].contains(op)), isEmpty);
+      await finish(tester);
+    });
+
+    testWidgets('retrying a failed attach never starts a session', (tester) async {
+      await showChat(tester, 'attach-error', restore: false);
+      final notLive = host.onAttach;
+      host.onAttach = (req, socket) => socket.send({
+        'id': req['id'],
+        'ok': false,
+        'error': {'code': 'failed', 'message': 'attach failed'},
+      });
+      await controller().resume(summary);
+      await pumpFrames(tester);
+      expect(container.read(agentChatProvider).asleep, isFalse);
+      expect(find.text('唤醒并同步会话'), findsNothing);
+      host.onAttach = notLive;
+      await tester.tap(find.text('重试'));
+      await pumpFrames(tester);
+      expect(find.text('唤醒并同步会话'), findsOneWidget);
+      expect(operations().where((op) => ['preview', 'open', 'submit'].contains(op)), isEmpty);
+      await finish(tester);
+    });
+
+    testWidgets('a late wake cannot overwrite another conversation', (tester) async {
+      await showChat(tester, 'wake-switch');
+      late VoidCallback complete;
+      host.onOpen = (req, socket) {
+        complete = () => socket.send({'id': req['id'], 'ok': true, 'result': host.attachView(feed: false)});
+      };
+      await tester.tap(find.text('唤醒并同步会话'));
+      await pumpFrames(tester);
+      await controller().resume(const AgentSessionSummary(id: 'other', cwd: '/work', title: 'Other'));
+      complete();
+      await pumpFrames(tester);
+      final view = container.read(agentChatProvider);
+      expect(view.sessionId, 'other');
+      expect(view.asleep, isTrue);
+      expect(view.items, isEmpty);
+      expect(operations(), contains('detach'));
+      expect(operations(), isNot(contains('submit')));
+      await finish(tester);
+    });
+
+    testWidgets('a closed push parks the composer until the next manual wake', (tester) async {
+      await showChat(tester, 'wake-closed');
+      await tester.tap(find.text('唤醒并同步会话'));
+      await pumpFrames(tester);
+      final composer = tester.widget<Composer>(find.byType(Composer));
+      composer.controller.text = 'in progress';
+      composer.focusNode!.requestFocus();
+      await pumpFrames(tester);
+      host.lastSocket!.send({'op': 'closed', 'key': host.key});
+      await pumpFrames(tester);
+      expect(find.byType(Composer), findsNothing);
+      expect(find.text('唤醒并同步会话'), findsOneWidget);
+      await tester.tap(find.text('唤醒并同步会话'));
+      await pumpFrames(tester);
+      final restored = tester.widget<Composer>(find.byType(Composer));
+      expect(restored.controller.text, 'in progress');
+      expect(restored.focusNode!.hasFocus, isFalse);
+      expect(operations(), isNot(contains('submit')));
+      await finish(tester);
+    });
+
+    testWidgets('desktop retains the composer and wakes by sending', (tester) async {
+      debugDesktop = true;
+      addTearDown(() => debugDesktop = false);
+      await showChat(tester, 'desktop-wake');
+      expect(find.byType(Composer), findsOneWidget);
+      expect(find.text('唤醒并同步会话'), findsNothing);
+      expect(await controller().send('continue'), isTrue);
+      expect(operations(), containsAllInOrder(['open', 'submit']));
+      await finish(tester);
+    });
+
+    testWidgets('desktop can still preview and resume a history entry without a cache', (tester) async {
+      debugDesktop = true;
+      addTearDown(() => debugDesktop = false);
+      await showChat(tester, 'desktop-history', kept: false, restore: false);
+      await controller().resume(summary);
+      await pumpFrames(tester);
+      expect(operations(), containsAllInOrder(['attach', 'preview', 'open']));
+      expect(container.read(agentChatProvider).session?.key, host.key);
+      expect(find.byType(Composer), findsOneWidget);
+      await finish(tester);
+    });
+  });
 
   test('settleAgentEvents drops Claude assistant.delta after canonical assistant.message', () {
     final settled = settleAgentEvents([

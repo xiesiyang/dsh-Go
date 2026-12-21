@@ -9,6 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../desktop/dsh_presence.dart';
+import '../desktop/platform.dart';
 import '../l10n/l10n.dart';
 import '../share_code/image_shrink.dart';
 import 'agent_backends_scan_state.dart';
@@ -309,6 +310,9 @@ final agentNewChatCwdProvider = Provider<String?>((ref) {
 /// A saved conversation of an agent, as its session list names it.
 typedef AgentConversation = ({String sessionId, String cwd, String title});
 
+/// Dismissing the banner must not turn a failed attach or a missing session into a wake action.
+enum AgentOpenFailure { attach, wake, gone }
+
 /// What [AgentChatScreen] draws: a snapshot of the session's transcript.
 @immutable
 class AgentChatView {
@@ -327,7 +331,7 @@ class AgentChatView {
     this.stopping = false,
     this.connected = true,
     this.error,
-    this.retryable = false,
+    this.openFailure,
     this.conversation = 0,
   }) : transcript = transcript ?? AgentTranscript(),
        items = (transcript ?? AgentTranscript()).items,
@@ -374,8 +378,8 @@ class AgentChatView {
   /// The last failure to show above the composer (cleared by the next action).
   final String? error;
 
-  /// [error] is an open that can be tried again ([AgentChatController.retry]).
-  final bool retryable;
+  final AgentOpenFailure? openFailure;
+  bool get retryable => error != null && openFailure != null && openFailure != AgentOpenFailure.gone;
 
   /// Changes when another conversation takes the screen; a new chat getting
   /// its session, or a saved one its live session, goes on being the same.
@@ -383,10 +387,13 @@ class AgentChatView {
 
   bool get started => session != null;
 
-  /// A conversation with no process on the Host: what the phone kept of it
-  /// is on screen, and its agent starts again with the next message. Looking
-  /// at a conversation never starts one.
-  bool get asleep => session == null && saved != null && !opening;
+  /// A failed connection alone says nothing about whether the agent is running.
+  bool get asleep =>
+      saved != null &&
+      session == null &&
+      connected &&
+      !opening &&
+      (openFailure == null || openFailure == AgentOpenFailure.wake);
 
   /// The conversation's id among the agent's sessions (null: a new chat).
   String? get sessionId => session?.sessionId ?? saved?.sessionId;
@@ -417,7 +424,7 @@ class AgentChatView {
     stopping: stopping,
     connected: connected,
     error: error,
-    retryable: retryable,
+    openFailure: openFailure,
     conversation: conversation,
   );
   bool get running => transcript.running;
@@ -460,10 +467,8 @@ class AgentChatView {
 /// takes its place when it arrives. A later open, new chat or engine
 /// supersedes one still on its way.
 ///
-/// Looking never starts an agent: a conversation that does not run on the
-/// Host stays asleep on screen ([AgentChatView.asleep]) and is resumed by
-/// the next message ([wake]: or when asked), and only where the phone kept
-/// nothing of it is it resumed to be read. Only [newChat] starts another
+/// On phones a saved conversation waits for [wake] even without a cached log.
+/// Desktop can preview or resume it to show its history. Only [newChat] starts another
 /// session. While the app is in the background an idle conversation is
 /// detached, so the Host can count it idle and close it.
 class AgentChatController extends Notifier<AgentChatView> {
@@ -631,7 +636,7 @@ class AgentChatController extends Notifier<AgentChatView> {
     if (!ref.mounted || generation != _generation || key != _key) return;
     if (kept == null || kept.isEmpty || _events.isNotEmpty || state.session != null) return;
     _take(kept);
-    state = _view(opening: state.opening, waking: state.waking, error: state.error, retryable: state.retryable);
+    state = _view(opening: state.opening, waking: state.waking, error: state.error, openFailure: state.openFailure);
   }
 
   /// The conversation this engine was last on, back on screen: attached where
@@ -654,8 +659,7 @@ class AgentChatController extends Notifier<AgentChatView> {
       return;
     }
     if (state.saved != saved) state = _shown(saved);
-    // Asleep with nothing kept to show is a new chat: it is in the list still.
-    await _open(saved, generation, wake: _Wake.never, quiet: true);
+    await _open(saved, generation, wake: _Wake.never, quiet: isDesktop);
   }
 
   static AgentConversation? _decode(String? stored, String backend) {
@@ -796,7 +800,7 @@ class AgentChatController extends Notifier<AgentChatView> {
   /// whole history comes with it).
   Future<void> wake() async {
     final saved = state.saved;
-    if (saved == null || state.session != null || state.opening) return;
+    if (saved == null || !state.asleep) return;
     state = _view(opening: true, waking: true, loading: true);
     await _open(saved, _generation, wake: _Wake.always);
   }
@@ -820,7 +824,7 @@ class AgentChatController extends Notifier<AgentChatView> {
           saved: saved,
           connected: false,
           error: late ? appL10n.agentOpenTimeout : null,
-          retryable: late,
+          openFailure: AgentOpenFailure.attach,
         );
         if (!_reattaching) _retry(const Duration(seconds: 2));
       case _Problem.gone:
@@ -832,18 +836,31 @@ class AgentChatController extends Notifier<AgentChatView> {
           state = _fresh(error: quiet ? null : appL10n.agentOpenGone);
         } else {
           // Still there to read; a new chat is the way on.
-          state = _view(session: null, saved: saved, connected: true, error: appL10n.agentOpenGone);
+          _again = null;
+          state = _view(
+            session: null,
+            saved: saved,
+            connected: true,
+            error: appL10n.agentOpenGone,
+            openFailure: AgentOpenFailure.gone,
+          );
         }
       default:
         _again = () => _open(saved, _generation, wake: wake);
-        state = _view(session: null, saved: saved, connected: true, error: _describe(error), retryable: true);
+        state = _view(
+          session: null,
+          saved: saved,
+          connected: true,
+          error: _describe(error),
+          openFailure: wake == _Wake.always ? AgentOpenFailure.wake : AgentOpenFailure.attach,
+        );
     }
   }
 
   /// The banner's 重试: the open that failed, again.
   Future<void> retry() async {
     final again = _again;
-    if (again == null) return;
+    if (again == null || state.opening) return;
     state = _view(opening: true, loading: true);
     await again();
   }
@@ -882,6 +899,10 @@ class AgentChatController extends Notifier<AgentChatView> {
     _again = null;
     _pendingMode = null;
     _commandsRevision = _transcript.commandsRevision;
+    // Some agents omit the catalog title from both the resumed log and the live session.
+    if (!isDesktop && session.title == null && state.saved?.sessionId == session.sessionId) {
+      _transcript.title ??= state.saved?.title;
+    }
     if (attachment.capabilities.mode case final mode?) _transcript.mode = mode;
     _transcript.syntheticBypass = attachment.capabilities.syntheticBypass;
     _settlePending();
@@ -944,8 +965,7 @@ class AgentChatController extends Notifier<AgentChatView> {
     return false;
   }
 
-  /// The session is gone from the Host (it ended there, or was closed to make
-  /// room): the conversation stays, and the next message brings it back.
+  /// A closed process leaves its conversation available to wake again.
   void _ended() {
     final session = state.session;
     if (session == null) return;
@@ -1121,6 +1141,7 @@ class AgentChatController extends Notifier<AgentChatView> {
       case AgentClosedPush(:final key) when key == state.session?.key:
         _ended();
       case AgentChannelDown():
+        if (state.openFailure == AgentOpenFailure.gone) return;
         state = _view(opening: state.opening, loading: state.loading, connected: false);
         _retry(const Duration(seconds: 2));
       default:
@@ -1143,7 +1164,7 @@ class AgentChatController extends Notifier<AgentChatView> {
     bool? loading,
     bool? stopping,
     String? error,
-    bool retryable = false,
+    AgentOpenFailure? openFailure,
   }) {
     _cancelFlush();
     return AgentChatView(
@@ -1161,7 +1182,7 @@ class AgentChatController extends Notifier<AgentChatView> {
       stopping: stopping ?? false,
       connected: connected ?? state.connected,
       error: error,
-      retryable: retryable && error != null,
+      openFailure: openFailure,
       conversation: _conversation,
     );
   }
@@ -1334,7 +1355,14 @@ class AgentChatController extends Notifier<AgentChatView> {
 
   /// The banner's ×.
   void dismissError() {
-    if (state.error != null) state = _view(opening: state.opening, loading: state.loading, stopping: state.stopping);
+    if (state.error != null) {
+      state = _view(
+        opening: state.opening,
+        loading: state.loading,
+        stopping: state.stopping,
+        openFailure: state.openFailure,
+      );
+    }
   }
 
   /// DSH's approval card answered: the backend's own option of that kind.
@@ -1425,7 +1453,7 @@ class AgentChatController extends Notifier<AgentChatView> {
       loading: state.loading,
       stopping: state.stopping,
       error: state.error,
-      retryable: state.retryable,
+      openFailure: state.openFailure,
     );
   }
 
@@ -1561,7 +1589,7 @@ class AgentChatController extends Notifier<AgentChatView> {
         opening: state.opening,
         stopping: state.stopping,
         error: state.error,
-        retryable: state.retryable,
+        openFailure: state.openFailure,
       );
       if (commands.isNotEmpty) {
         unawaited(ref.read(agentChatDefaultsProvider(_backend).notifier).learnCommands(commands));
@@ -1587,10 +1615,7 @@ class AgentChatController extends Notifier<AgentChatView> {
     if (key != null) await _guard(() => _channel!.detach(key), quiet: true);
   }
 
-  /// Opens one of the backend's saved sessions: on screen at once, from what
-  /// the phone kept of it. Attached where it runs on the Host; where it does
-  /// not, it stays asleep, and its agent is only started here when the phone
-  /// kept nothing of it (its history has to come from somewhere).
+  /// Browsing on a phone never asks the Host for a file preview or starts an agent.
   Future<void> resume(AgentSessionSummary summary) async {
     final channel = _channel;
     if (channel == null) return;
@@ -1611,7 +1636,7 @@ class AgentChatController extends Notifier<AgentChatView> {
     }
     unawaited(_remember(saved));
     if (previous != null) unawaited(channel.detach(previous).catchError((_) {}));
-    await _open(saved, generation, wake: _Wake.unlessKept);
+    await _open(saved, generation, wake: isDesktop ? _Wake.unlessKept : _Wake.never);
   }
 
   Future<void> _guard(Future<void> Function() action, {bool quiet = false}) async {
@@ -1635,7 +1660,7 @@ class AgentChatController extends Notifier<AgentChatView> {
     _Problem.timeout => appL10n.agentOpenTimeout,
     _Problem.offline => appL10n.agentBackendOffline,
     _Problem.gone => appL10n.agentOpenGone,
-    _Problem.ended => appL10n.agentSessionEnded,
+    _Problem.ended => isDesktop ? appL10n.agentSessionEnded : appL10n.agentAsleep,
     _Problem.unsure => appL10n.agentSubmitUnsure,
     _Problem.other => switch (error) {
       DshException(:final message) when message.isNotEmpty => message,
@@ -1645,7 +1670,7 @@ class AgentChatController extends Notifier<AgentChatView> {
 }
 
 /// What to do with a conversation that does not run on the Host: leave it
-/// asleep, resume it only when the phone kept nothing of it to show, or
+/// asleep, resume it only when the desktop has nothing of it to show, or
 /// resume it.
 enum _Wake { never, unlessKept, always }
 

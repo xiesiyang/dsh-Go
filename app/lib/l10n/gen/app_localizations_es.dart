@@ -2339,6 +2339,15 @@ class L10nEs extends L10n {
   String get agentWaking => 'Despertando';
 
   @override
+  String get agentWakeAndSync => 'Reactivar y sincronizar';
+
+  @override
+  String get agentWakeRetry => 'Volver a activar';
+
+  @override
+  String get agentAsleepEmpty => 'La sesión está en reposo. Reactívala para ver el historial.';
+
+  @override
   String agentLoginTitle(String name) {
     return 'Iniciar sesión en $name';
   }

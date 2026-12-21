@@ -2227,6 +2227,15 @@ class L10nJa extends L10n {
   String get agentWaking => '起動中';
 
   @override
+  String get agentWakeAndSync => 'セッションを再開して同期';
+
+  @override
+  String get agentWakeRetry => 'もう一度再開';
+
+  @override
+  String get agentAsleepEmpty => 'セッションは休止中です。再開すると履歴を確認できます。';
+
+  @override
   String agentLoginTitle(String name) {
     return '$name にログイン';
   }

@@ -198,6 +198,9 @@
   "agentOpeningSession": "Opening the session",
   "agentAsleep": "Asleep",
   "agentWaking": "Waking",
+  "agentWakeAndSync": "Wake and sync session",
+  "agentWakeRetry": "Try waking again",
+  "agentAsleepEmpty": "This session is asleep. Wake it to see its history.",
   "agentLoginTitle": "Sign in to {name}",
   "@agentLoginTitle": {
     "placeholders": {

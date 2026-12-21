@@ -2309,6 +2309,15 @@ class L10nEn extends L10n {
   String get agentWaking => 'Waking';
 
   @override
+  String get agentWakeAndSync => 'Wake and sync session';
+
+  @override
+  String get agentWakeRetry => 'Try waking again';
+
+  @override
+  String get agentAsleepEmpty => 'This session is asleep. Wake it to see its history.';
+
+  @override
   String agentLoginTitle(String name) {
     return 'Sign in to $name';
   }

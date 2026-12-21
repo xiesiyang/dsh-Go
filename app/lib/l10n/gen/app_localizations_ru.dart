@@ -2394,6 +2394,15 @@ class L10nRu extends L10n {
   String get agentWaking => 'Пробуждение';
 
   @override
+  String get agentWakeAndSync => 'Пробудить и синхронизировать';
+
+  @override
+  String get agentWakeRetry => 'Пробудить ещё раз';
+
+  @override
+  String get agentAsleepEmpty => 'Сессия в спящем режиме. Пробудите её, чтобы увидеть историю.';
+
+  @override
   String agentLoginTitle(String name) {
     return 'Вход в $name';
   }

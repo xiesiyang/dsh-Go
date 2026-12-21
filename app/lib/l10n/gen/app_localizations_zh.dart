@@ -2227,6 +2227,15 @@ class L10nZh extends L10n {
   String get agentWaking => '正在唤醒';
 
   @override
+  String get agentWakeAndSync => '唤醒并同步会话';
+
+  @override
+  String get agentWakeRetry => '重新唤醒';
+
+  @override
+  String get agentAsleepEmpty => '会话已休眠，唤醒后可查看历史消息';
+
+  @override
   String agentLoginTitle(String name) {
     return '登录 $name';
   }

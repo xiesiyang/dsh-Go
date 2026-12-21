@@ -1376,6 +1376,9 @@
   "agentOpeningSession": "正在打开会话",
   "agentAsleep": "已休眠",
   "agentWaking": "正在唤醒",
+  "agentWakeAndSync": "唤醒并同步会话",
+  "agentWakeRetry": "重新唤醒",
+  "agentAsleepEmpty": "会话已休眠，唤醒后可查看历史消息",
   "agentLoginTitle": "登录 {name}",
   "@agentLoginTitle": {
     "placeholders": {

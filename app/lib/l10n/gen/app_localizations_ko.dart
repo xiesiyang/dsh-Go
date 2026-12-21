@@ -2227,6 +2227,15 @@ class L10nKo extends L10n {
   String get agentWaking => '깨우는 중';
 
   @override
+  String get agentWakeAndSync => '세션 깨우기 및 동기화';
+
+  @override
+  String get agentWakeRetry => '다시 깨우기';
+
+  @override
+  String get agentAsleepEmpty => '세션이 절전 중입니다. 세션을 깨우면 기록을 볼 수 있습니다.';
+
+  @override
   String agentLoginTitle(String name) {
     return '$name 로그인';
   }

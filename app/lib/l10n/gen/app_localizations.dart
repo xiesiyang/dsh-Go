@@ -4165,6 +4165,24 @@ abstract class L10n {
   /// **'正在唤醒'**
   String get agentWaking;
 
+  /// No description provided for @agentWakeAndSync.
+  ///
+  /// In zh, this message translates to:
+  /// **'唤醒并同步会话'**
+  String get agentWakeAndSync;
+
+  /// No description provided for @agentWakeRetry.
+  ///
+  /// In zh, this message translates to:
+  /// **'重新唤醒'**
+  String get agentWakeRetry;
+
+  /// No description provided for @agentAsleepEmpty.
+  ///
+  /// In zh, this message translates to:
+  /// **'会话已休眠，唤醒后可查看历史消息'**
+  String get agentAsleepEmpty;
+
   /// No description provided for @agentLoginTitle.
   ///
   /// In zh, this message translates to:
