@@ -27,7 +27,7 @@
    ```
 
 4. **在 AppGallery Connect（AGC）申请调试证书与 Profile**：
-   1. 创建 HarmonyOS 应用，包名 `ccchimneyyy.dsh.go`；
+   1. 创建 HarmonyOS 应用，包名 `com.xiesiyang.dshgo`；
    2. 登记设备 UDID；
    3. 上传 `debug.csr` 下载调试证书存为 `~/keys/dsh-ohos/debug.cer`；
    4. 申请调试 Profile（勾选设备）下载存为 `~/keys/dsh-ohos/debug.p7b`。
@@ -86,5 +86,5 @@ tooling/ohos/device.sh motion 300
 ## 卸载清理
 
 ```bash
-hdc uninstall ccchimneyyy.dsh.go
+hdc uninstall com.xiesiyang.dshgo
 ```
