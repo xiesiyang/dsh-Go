@@ -159,6 +159,7 @@ export class AgentHub {
   #maxLive;
   #idleMs;
   #phone;
+  #restrictedClaude = false;
   #module;
   #vendor;
   #tokens;
@@ -391,10 +392,15 @@ export class AgentHub {
     return wrapped;
   }
 
+  #bindClaudeSdk(module) {
+    const restrictBypass = !this.#phone && process.getuid?.() === 0;
+    this.#restrictedClaude = useInstalledClaudeSdk(module, this.#dataRoot, restrictBypass) && restrictBypass;
+  }
+
   async #backends() {
     this.#module ??= this.#load().then(async module => {
       this.#vendor = module;
-      useInstalledClaudeSdk(module, this.#dataRoot);
+      this.#bindClaudeSdk(module);
       const customSpecs = await this.#custom.list();
       const dshSpec = this.#dshAgent
         ? this.#applyCommandOverride(attachPresetAcpChannel(DSH_AGENT, { resolveEnv: () => this.#cliEnvDelta() }), 'acp:dsh', true)
@@ -1145,7 +1151,7 @@ export class AgentHub {
         for (const listener of job.listeners) listener(progress);
       },
     });
-    if (result.ok && !this.#disposed && backend.id === 'claude') useInstalledClaudeSdk(module, this.#dataRoot);
+    if (result.ok && !this.#disposed && backend.id === 'claude') this.#bindClaudeSdk(module);
     return result;
   }
 
@@ -1453,6 +1459,9 @@ export class AgentHub {
     } else if (capabilities.permissions !== undefined) {
       modes = { current: live.desiredMode ?? 'default', options: [DEFAULT_MODE_OPTION, SYNTHETIC_BYPASS_OPTION] };
     }
+    if (modes && this.#restrictedClaude && live.backendId === 'claude') {
+      modes.options = modes.options.filter(option => !isBypassMode(option.id));
+    }
     return {
       ...Object.fromEntries(FLAGS.map(name => [name, capabilities[name] !== undefined])),
       ...Object.fromEntries(Object.entries(METHODS).map(([flag, [name, method]]) => [flag, typeof capabilities[name]?.[method] === 'function'])),
@@ -1746,6 +1755,9 @@ export class AgentHub {
     const modes = live.session.capabilities.modes;
     const canSyntheticBypass = live.session.capabilities.permissions !== undefined;
     const bypass = isBypassMode(mode);
+    if (bypass && this.#restrictedClaude && live.backendId === 'claude') {
+      throw new AgentError('unsupported', 'Claude Code cannot bypass permissions as root');
+    }
     const wasSynthetic = live.syntheticBypass;
     const beforeEvents = live.modeEvents;
     if (bypass) {
