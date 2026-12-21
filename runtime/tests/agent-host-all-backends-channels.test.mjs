@@ -261,6 +261,34 @@ function fixture(t, { realAcp = false, gatewayOpts } = {}) {
   };
 }
 
+test('Claude user settings satisfy backend auth without claiming OAuth or masking a selected channel', async t => {
+  const fixtureData = fixture(t);
+  const config = join(fixtureData.home, '.claude');
+  mkdirSync(config, { recursive: true });
+  const settings = join(config, 'settings.json');
+  const scan = async () => {
+    const rows = await fixtureData.hub.list({ only: ['claude'], refresh: true });
+    assert.doesNotMatch(JSON.stringify(rows), /dsh-test-key/);
+    return rows.find(row => row.id === 'claude');
+  };
+  for (const text of ['{', JSON.stringify({ env: { ANTHROPIC_BASE_URL: 'https://example.com', ANTHROPIC_AUTH_TOKEN: '  ', ANTHROPIC_API_KEY: 42 } })]) {
+    writeFileSync(settings, text);
+    assert.equal((await scan()).auth, 'missing');
+  }
+  for (const name of ['ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_API_KEY']) {
+    writeFileSync(settings, JSON.stringify({ env: { [name]: KEY_A } }));
+    const row = await scan();
+    assert.equal(row.auth, 'ok');
+    assert.notEqual(row.oauth, 'ok');
+    assert.equal((await fixtureData.hub.list({ only: [] })).find(item => item.id === 'claude').auth, 'ok');
+  }
+  const saved = await fixtureData.run({ op: 'channel-save', name: 'Relay', endpoints: { anthropic: 'https://relay.example.com' }, key: KEY_A });
+  assert.equal(saved.ok, true);
+  const used = await fixtureData.run({ op: 'channel-use', channelId: saved.result.channel.id, backend: 'claude', on: true });
+  assert.equal(used.ok, true);
+  assert.equal((await scan()).auth, 'missing');
+});
+
 test('oauth-detect probes local OAuth independently and is never masked by active third-party channels', async t => {
   const f = fixture(t);
 

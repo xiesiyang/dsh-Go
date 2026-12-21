@@ -13,6 +13,8 @@
 
 ## 安装步骤
 
+在 WSL 中通过 Windows 连接 USB 设备时，在子命令前加 `--windows`，例如 `tooling/ohos/device.sh --windows info` 或 `tooling/ohos/device.sh --windows install entry-default-unsigned.hap`。Linux SDK 与 Windows SDK 目录需并列为 `linux/` 和 `windows/`；签名仍在 Linux 中完成，脚本用 `wslpath` 转换安装路径后调用 `windows/toolchains/hdc.exe`。
+
 1. **打开调试**：`设置 > 关于` 连点软件版本 7 次 → `开发者选项` 开启 USB 调试，连接电脑并点允许。
 2. **查看设备与 UDID**：
 
@@ -27,7 +29,7 @@
    ```
 
 4. **在 AppGallery Connect（AGC）申请调试证书与 Profile**：
-   1. 创建 HarmonyOS 应用，包名 `ccchimneyyy.dsh.go`；
+   1. 创建 HarmonyOS 应用，包名 `com.xiesiyang.dshgo`；
    2. 登记设备 UDID；
    3. 上传 `debug.csr` 下载调试证书存为 `~/keys/dsh-ohos/debug.cer`；
    4. 申请调试 Profile（勾选设备）下载存为 `~/keys/dsh-ohos/debug.p7b`。
@@ -86,5 +88,5 @@ tooling/ohos/device.sh motion 300
 ## 卸载清理
 
 ```bash
-hdc uninstall ccchimneyyy.dsh.go
+hdc uninstall com.xiesiyang.dshgo
 ```

@@ -1,4 +1,4 @@
-/* Test-only implementations of the 44 SDK declarations used by codec_ndk.c.
+/* Test-only implementations of the SDK declarations used by codec_ndk.c.
  * This models calls/ownership, not a decoder, encoder, color conversion, or
  * the real ownership semantics of GetColorSpaceNative. */
 #include "image-ndk-host.h"
@@ -20,6 +20,7 @@ struct OH_DecodingOptions {
 struct OH_PixelmapNative {
   Object o; OH_ImageSourceNative *source; enum FxMapRole role;
   uint32_t width, height; int32_t format, alpha; int color; bool hdr;
+  bool locked;
 };
 struct OH_Pixelmap_ImageInfo {
   Object o; uint32_t width, height; int32_t format, alpha; bool hdr;
@@ -243,6 +244,7 @@ Image_ErrorCode OH_PixelmapNative_ApplyScaleWithAntiAliasing(OH_PixelmapNative *
 }
 Image_ErrorCode OH_PixelmapNative_Destroy(OH_PixelmapNative **out) {
   FX_REQUIRE(out && *out); OH_PixelmapNative *m = *out; ENTER(OH_PixelmapNative_Destroy, m, FX_MAP);
+  FX_REQUIRE(!m->locked);
   valid(&m->source->o, FX_SOURCE);
   if (m->role == FX_BASE) {
     ++stats.base_destroy_attempts;
@@ -274,6 +276,21 @@ Image_ErrorCode OH_PixelmapImageInfo_GetPixelFormat(OH_Pixelmap_ImageInfo *i, in
 }
 Image_ErrorCode OH_PixelmapImageInfo_GetAlphaMode(OH_Pixelmap_ImageInfo *i, int32_t *v) {
   ENTER(OH_PixelmapImageInfo_GetAlphaMode, i, FX_PIXEL_INFO); *v = i->alpha; return IMAGE_SUCCESS;
+}
+Image_ErrorCode OH_PixelmapImageInfo_GetRowStride(OH_Pixelmap_ImageInfo *info, uint32_t *stride) {
+  ENTER(OH_PixelmapImageInfo_GetRowStride, info, FX_PIXEL_INFO); *stride = info->width * 4; return IMAGE_SUCCESS;
+}
+Image_ErrorCode OH_PixelmapNative_AccessPixels(OH_PixelmapNative *map, void **address) {
+  static uint8_t pixels[FX_SOURCE_WIDTH * FX_SOURCE_HEIGHT * 4];
+  ENTER(OH_PixelmapNative_AccessPixels, map, FX_MAP);
+  FX_REQUIRE(!map->locked && map->role == FX_VERIFY && map->width == FX_SOURCE_WIDTH && map->height == FX_SOURCE_HEIGHT);
+  memset(pixels, 255, sizeof(pixels));
+  if (config.transparent_pixel) pixels[sizeof(pixels) - 1] = 254;
+  map->locked = true; *address = pixels; return IMAGE_SUCCESS;
+}
+Image_ErrorCode OH_PixelmapNative_UnaccessPixels(OH_PixelmapNative *map) {
+  ENTER(OH_PixelmapNative_UnaccessPixels, map, FX_MAP); FX_REQUIRE(map->locked);
+  map->locked = false; return IMAGE_SUCCESS;
 }
 Image_ErrorCode OH_PixelmapImageInfo_GetDynamicRange(OH_Pixelmap_ImageInfo *i, bool *v) {
   ENTER(OH_PixelmapImageInfo_GetDynamicRange, i, FX_PIXEL_INFO); *v = i->hdr; return IMAGE_SUCCESS;
@@ -345,6 +362,10 @@ static void jpeg_packet(uint8_t *p, size_t size, uint32_t w, uint32_t h, uint32_
   p[n++] = 0xff; p[n++] = 0xe0; be16(p + n, 16); n += 2;
   static const uint8_t jfif[14] = {'J','F','I','F',0,1,1,0,0,1,0,1,0,0};
   memcpy(p + n, jfif, sizeof(jfif)); n += sizeof(jfif);
+  if (config.pack_icc) {
+    static const uint8_t profile[] = "\xff\xe2\x00\x13ICC_PROFILE\0\1\1rgb";
+    memcpy(p + n, profile, sizeof(profile) - 1); n += sizeof(profile) - 1;
+  }
   p[n++] = 0xff; p[n++] = 0xdb; be16(p + n, 67); n += 2; p[n++] = 0;
   memset(p + n, 1, 64); n += 64;
   p[n++] = 0xff; p[n++] = 0xc0; be16(p + n, 17); n += 2;

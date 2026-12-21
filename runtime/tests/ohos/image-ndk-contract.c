@@ -144,6 +144,20 @@ static void jpeg_first_fit(void) {
   FX_REQUIRE(memcmp(copy, o.data, sizeof(copy)) == 0); release_output(&o);
   pass("jpeg-first-quality-fit-and-output-outlives-frame");
 }
+static void packed_srgb_jpeg(void) {
+  FxConfig config = image_ndk_fixture_defaults();
+  config.pack_icc = true; config.output_format = PIXEL_FORMAT_RGBA_8888;
+  config.output_alpha = PIXELMAP_ALPHA_TYPE_PREMULTIPLIED;
+  image_ndk_fixture_reset(config);
+  DshImageFacts source = {0}, working = {0}; DshImageError error = {0};
+  DshImageFrame *frame = open_ok(false, &source, &working); DshImageEncoded output = {0};
+  DshImageTarget request = target(6, 4, DSH_IMAGE_CODEC_FORMAT_JPEG, 1024);
+  FX_REQUIRE(backend->encode(frame, &request, &output, &error) == DSH_IMAGE_OK);
+  FX_REQUIRE(output.size == 240 - 21 && output.data[20] == 0xff && output.data[21] == 0xdb);
+  FX_REQUIRE(!output.facts.has_alpha && !output.facts.retained_metadata && output.facts.color_space == DSH_IMAGE_COLOR_SRGB);
+  FX_REQUIRE(image_ndk_fixture_stats()->verification_decodes == 1);
+  release_output(&output); close_ok(&frame); pass("packed-srgb-jpeg-verified-before-icc-removal");
+}
 static void webp_second_fit(void) {
   image_ndk_fixture_reset(webp_config()); DshImageFacts s = {0}, w = {0}; DshImageError e = {0};
   DshImageFrame *f = open_ok(false, &s, &w); DshImageEncoded o = {0}; DshImageTarget t = target(6, 4, DSH_IMAGE_CODEC_FORMAT_WEBP, 130);
@@ -201,7 +215,7 @@ static void failed_open_owner(void) {
 }
 static void normal(void) {
   inspect_without_sdk(); open_facts(); limits_before_sdk(); targets_from_base();
-  jpeg_first_fit(); webp_second_fit(); smallest_three(); pack_failure(); base_actual_not_requested();
+  jpeg_first_fit(); packed_srgb_jpeg(); webp_second_fit(); smallest_three(); pack_failure(); base_actual_not_requested();
   FxConfig c = webp_config(); c.output_color = DISPLAY_P3;
   output_failure(c, DSH_IMAGE_ENCODE_FAILED, "pixel-not-srgb", 0, "output-actual-color-mismatch-is-encode-failure");
   c = webp_config(); c.output_decode_error = IMAGE_GET_IMAGE_DATA_FAILED;
@@ -212,7 +226,10 @@ static void normal(void) {
   output_failure(c, DSH_IMAGE_INVALID, "output-container-scan", 0, "truncated-owned-output-is-rejected-before-sdk-decode");
   c = webp_config(); c.output_alpha = PIXELMAP_ALPHA_TYPE_UNPREMULTIPLIED;
   output_failure(c, DSH_IMAGE_ENCODE_FAILED, "output-pixel-disagreement", 0, "output-alpha-is-an-observed-fact-not-an-option");
-  failed_open_owner(); FX_REQUIRE(passed == 15);
+  c = webp_config(); c.output_format = PIXEL_FORMAT_RGBA_8888;
+  c.output_alpha = PIXELMAP_ALPHA_TYPE_PREMULTIPLIED; c.transparent_pixel = true;
+  output_failure(c, DSH_IMAGE_ENCODE_FAILED, "output-pixel-disagreement", 0, "opaque-output-rejects-a-transparent-pixel");
+  failed_open_owner(); FX_REQUIRE(passed == 17);
 }
 static void unconfirmed(void) {
   FxConfig c = webp_config(); c.fail_base_destroy = true; image_ndk_fixture_reset(c);

@@ -49,6 +49,7 @@ typedef struct {
     uint8_t orientation; /* 1..8; known bit required, including proven default 1. */
     uint8_t complete;
     uint8_t output_subset;
+    size_t icc_start, icc_end;
 } DshImageContainerFacts;
 
 /*
@@ -66,6 +67,8 @@ typedef struct {
  */
 DshImageScanStatus dsh_image_scan_container(const uint8_t *data, size_t length,
                                          DshImageContainerFacts *out);
+DshImageScanStatus dsh_image_strip_packed_icc(uint8_t *data, size_t *length,
+                                            DshImageContainerFacts *facts);
 #ifdef __cplusplus
 }
 #endif

@@ -35,14 +35,23 @@ export function bundledClaude(dataRoot) {
 }
 
 /** Point the bundled backend at an installed SDK; false when none is installed. */
-export function useInstalledClaudeSdk(module, dataRoot) {
+export function useInstalledClaudeSdk(module, dataRoot, restrictBypass = false) {
   const dir = claudeSdkDir(dataRoot);
   const version = installedVersion(dir);
   if (version === undefined) return false;
   // Resolution starts next to the importing module: a shim inside the prefix
   // finds the prefix's node_modules.
-  const shim = join(dir, 'claude-agent-sdk.mjs');
-  if (!existsSync(shim)) writeFileSync(shim, `export * from '${PACKAGE}';\n`);
+  const shim = join(dir, restrictBypass ? 'claude-agent-sdk-root.mjs' : 'claude-agent-sdk.mjs');
+  if (!existsSync(shim)) {
+    const exports = `export * from '${PACKAGE}';\n`;
+    writeFileSync(shim, restrictBypass ? exports + `import * as sdk from '${PACKAGE}';
+export function query(input) {
+  const options = { ...input.options, allowDangerouslySkipPermissions: false };
+  if (options.permissionMode === 'bypassPermissions') options.permissionMode = 'default';
+  return sdk.query({ ...input, options });
+}
+` : exports);
+  }
   module.useClaudeSdkModule(pathToFileURL(shim).href, version);
   return true;
 }
