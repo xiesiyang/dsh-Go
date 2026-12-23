@@ -46,6 +46,7 @@ void main() {
     final http = FakeHttp({feed: (_, _) => textResponse(jsonEncode(manifest))});
     final container = ProviderContainer(overrides: [
       operatingSystemProvider.overrideWithValue('ohos'),
+      appUpdatesEnabledProvider.overrideWithValue(true),
       updateHttpProvider.overrideWithValue(http),
       updateInstallerProvider.overrideWithValue(const ChannelUpdateInstaller()),
       updateSourcesProvider.overrideWithValue(

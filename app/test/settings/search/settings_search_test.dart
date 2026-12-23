@@ -228,14 +228,16 @@ void main() {
   });
 
   group('the page', () {
-    testWidgets('Windows hides the update controls but keeps the installed version searchable', (tester) async {
-      await _pumpSearch(tester, overrides: [..._overrides(), operatingSystemProvider.overrideWithValue('windows')]);
-      await _type(tester, '检查更');
-      expect(find.text(_zh.updateCheck), findsNothing);
-      expect(find.text(_zh.updateAutoCheck), findsNothing);
-      await _type(tester, 'Version');
-      expect(find.text(_zh.commonVersion), findsOneWidget);
-    });
+    for (final os in ['windows', 'ohos']) {
+      testWidgets('$os hides the update controls but keeps the installed version searchable', (tester) async {
+        await _pumpSearch(tester, overrides: [..._overrides(), operatingSystemProvider.overrideWithValue(os)]);
+        await _type(tester, '检查更');
+        expect(find.text(_zh.updateCheck), findsNothing);
+        expect(find.text(_zh.updateAutoCheck), findsNothing);
+        await _type(tester, 'Version');
+        expect(find.text(_zh.commonVersion), findsOneWidget);
+      });
+    }
 
     testWidgets('before typing: common words fill the field', (tester) async {
       await _pumpSearch(tester);

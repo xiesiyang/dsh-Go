@@ -29,8 +29,11 @@ import 'root_state.dart' show localRootUnlockedProvider;
 
 // ── Seams (tests override these) ─────────────────────────────────────────────
 
-// Official Windows releases would overwrite the local build's changes.
-final appUpdatesEnabledProvider = Provider<bool>((ref) => ref.watch(operatingSystemProvider) != 'windows');
+// Local Windows and HarmonyOS builds should not offer official releases.
+final appUpdatesEnabledProvider = Provider<bool>((ref) {
+  final os = ref.watch(operatingSystemProvider);
+  return os != 'windows' && os != 'ohos';
+});
 final updateHttpProvider = Provider<UpdateHttp>((ref) => IoUpdateHttp());
 final updateInstallerProvider = Provider<UpdateInstaller>(
   (ref) => switch (ref.watch(operatingSystemProvider)) {
@@ -373,8 +376,9 @@ class AppUpdateController extends Notifier<AppUpdateState> {
     final current = AppVersion.tryParse(AppInfo.version) ?? const AppVersion(0, 0, 0);
     if (!ref.watch(appUpdatesEnabledProvider)) {
       // Ignore saved offers and preferences left by an earlier official install.
-      _loading = Future.value();
-      return AppUpdateState(current: current, loaded: true, installable: false, autoCheck: false);
+      final ohos = _noticeOnly;
+      _loading = ohos ? _loadOhos(current) : Future.value();
+      return AppUpdateState(current: current, loaded: !ohos, installable: false, autoCheck: false);
     }
     ref.onDispose(() => _cancel?.cancel());
     // The Root plugin went away: back to the normal installer, unless an
@@ -399,7 +403,7 @@ class AppUpdateController extends Notifier<AppUpdateState> {
       return; // No preferences (widget tests): stay unloaded, nothing automatic.
     }
     if (_noticeOnly) {
-      await _loadNotice(prefs);
+      await _loadOhos(state.current, prefs: prefs);
       return;
     }
     InstalledApp? app;
@@ -581,8 +585,7 @@ class AppUpdateController extends Notifier<AppUpdateState> {
     );
   }
 
-  Future<void> _loadNotice(SharedPreferences prefs) async {
-    var current = state.current;
+  Future<void> _loadOhos(AppVersion current, {SharedPreferences? prefs}) async {
     try {
       // Device facts only: this does not start the usage statistics controller.
       final device = await const UsageDeviceChannel().read();
@@ -595,9 +598,14 @@ class AppUpdateController extends Notifier<AppUpdateState> {
             : version.name == current.name ? current : version;
       }
     } catch (_) {
-      // A device-facts failure does not disable checking the configured feed.
+      // Keep the compiled version when the bundle metadata is unavailable.
     }
     if (!ref.mounted) return;
+    if (prefs == null) {
+      // About still shows the installed HAP version when updates are disabled.
+      state = state.copyWith(loaded: true, current: current);
+      return;
+    }
     _prefs = prefs;
     ReleaseInfo? cached;
     try {

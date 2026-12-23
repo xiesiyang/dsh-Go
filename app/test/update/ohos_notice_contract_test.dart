@@ -66,6 +66,7 @@ void main() {
   ProviderContainer container({String os = 'ohos'}) {
     final c = ProviderContainer(overrides: [
       operatingSystemProvider.overrideWithValue(os),
+      if (os == 'ohos') appUpdatesEnabledProvider.overrideWithValue(true),
       updateHttpProvider.overrideWithValue(http),
       updateInstallerProvider.overrideWithValue(const ChannelUpdateInstaller()),
       updateSourcesProvider.overrideWithValue(
@@ -78,6 +79,33 @@ void main() {
     addTearDown(c.dispose);
     return c;
   }
+
+  test('local OH builds keep the bundle version but ignore cached offers and never check or download', () async {
+    SharedPreferences.setMockInitialValues({
+      'update_auto_check': true,
+      'update_latest': jsonEncode(manifest()),
+    });
+    final c = ProviderContainer(overrides: [
+      operatingSystemProvider.overrideWithValue('ohos'),
+      updateHttpProvider.overrideWithValue(http),
+    ]);
+    addTearDown(c.dispose);
+    final control = c.read(appUpdateProvider.notifier);
+    await control.ready;
+    final state = c.read(appUpdateProvider);
+    expect(state.loaded, isTrue);
+    expect(state.current.toString(), '1.1.0+9');
+    expect(state.checkable, isFalse);
+    expect(state.autoCheck, isFalse);
+    expect(state.hasUpdate, isFalse);
+    expect(await control.autoCheckIfDue(), isFalse);
+    await control.onAppResumed();
+    expect(await control.check(), UpdateCheckPhase.idle);
+    await control.startDownload();
+    expect(c.read(appUpdateProvider).task, UpdateTaskPhase.idle);
+    expect(http.urls, isEmpty);
+    expect(apkCalls, isEmpty);
+  });
 
   for (final page in <String?>[null, 'file:///private/update.hap', 'dsh://open/update', '/releases/new', 'https://name:secret@updates.example/release']) {
     test('OH detects version but never offers unsafe or missing page: $page', () async {
