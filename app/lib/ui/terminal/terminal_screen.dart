@@ -439,7 +439,7 @@ class TerminalScreenState extends ConsumerState<TerminalScreen> with FieldPaste<
     final tab = _tab;
     final canType = _canType;
     final blocked = _blocked();
-    final android = ref.watch(operatingSystemProvider) == 'android';
+    final operatingSystem = ref.watch(operatingSystemProvider);
     final bottom = _bottom();
     final backend = ref.watch(activeAgentBackendProvider) ?? 'dsh';
     final showPluginToolbar =
@@ -490,7 +490,7 @@ class TerminalScreenState extends ConsumerState<TerminalScreen> with FieldPaste<
       key: _keyboard,
       focusNode: widget.focusNode,
       enabled: canType,
-      deferAfterAndroidInsetLoss: android,
+      operatingSystem: operatingSystem,
       onText: _onText,
       onBackspace: _onBackspace,
       onEnter: _onEnter,

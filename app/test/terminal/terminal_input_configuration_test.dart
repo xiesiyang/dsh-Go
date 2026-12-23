@@ -46,6 +46,27 @@ void main() {
     expect(attach.written, '中\r');
   });
 
+  testWidgets('HarmonyOS sends one Enter per newline edit and action pair', (tester) async {
+    final backend = FakeTerminalBackend();
+    await pumpTerminalPage(tester, backend, overrides: [operatingSystemProvider.overrideWithValue('ohos')]);
+    final attach = backend.attachOf(backend.created.single['id']! as String);
+    final ime = tester.testTextInput;
+
+    ime.updateEditingValue(const TextEditingValue(text: '  fzf', selection: TextSelection.collapsed(offset: 5)));
+    const newline = TextEditingValue(text: '  \n', selection: TextSelection.collapsed(offset: 3));
+    ime.updateEditingValue(newline);
+    await ime.receiveAction(TextInputAction.newline);
+    expect(attach.written, 'fzf\r');
+
+    ime.updateEditingValue(newline);
+    await ime.receiveAction(TextInputAction.newline);
+    expect(attach.written, 'fzf\r\r');
+
+    ime.updateEditingValue(const TextEditingValue(text: '  a\nb', selection: TextSelection.collapsed(offset: 5)));
+    await ime.receiveAction(TextInputAction.done);
+    expect(attach.written, 'fzf\r\ra\rb\r');
+  });
+
   testWidgets('a real touch reopens Android IME; copy, scrolling and mouse selection do not', (tester) async {
     String? copied;
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {

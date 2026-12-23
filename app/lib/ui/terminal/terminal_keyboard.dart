@@ -18,7 +18,7 @@ class TerminalKeyboard extends StatefulWidget {
     super.key,
     required this.focusNode,
     required this.enabled,
-    required this.deferAfterAndroidInsetLoss,
+    required this.operatingSystem,
     required this.onText,
     required this.onBackspace,
     required this.onEnter,
@@ -28,7 +28,7 @@ class TerminalKeyboard extends StatefulWidget {
 
   final FocusNode focusNode;
   final bool enabled;
-  final bool deferAfterAndroidInsetLoss;
+  final String operatingSystem;
 
   /// Committed text (Enter inside it already turned into [onEnter]).
   final ValueChanged<String> onText;
@@ -73,7 +73,7 @@ class TerminalKeyboardState extends State<TerminalKeyboard> with TextInputClient
   @override
   void didChangeMetrics() {
     final inset = View.of(context).viewInsets.bottom;
-    if (widget.deferAfterAndroidInsetLoss && widget.focusNode.hasFocus) {
+    if (widget.operatingSystem == 'android' && widget.focusNode.hasFocus) {
       // Back and docked-to-floating both remove a bottom inset. Avoid an
       // automatic reopen on later focus changes, but don't detach a client
       // (and lose composition) just because its keyboard stopped resizing us.
@@ -222,7 +222,11 @@ class TerminalKeyboardState extends State<TerminalKeyboard> with TextInputClient
   }
 
   @override
-  void performAction(TextInputAction action) => widget.onEnter();
+  void performAction(TextInputAction action) {
+    // OH-Flutter inserts the newline in updateEditingValue before reporting the same key as an action.
+    if (widget.operatingSystem == 'ohos' && action == TextInputAction.newline) return;
+    widget.onEnter();
+  }
 
   @override
   void connectionClosed() {
