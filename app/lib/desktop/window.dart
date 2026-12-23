@@ -561,7 +561,6 @@ class DesktopWindow with WindowListener, TrayListener, WidgetsBindingObserver im
   List<Map<String, Object?>> _nativeMenuItems(L10n l10n) => [
     {'key': 'open', 'label': l10n.desktopWindowTrayOpen},
     {'key': 'pair', 'label': l10n.desktopWindowTrayPair},
-    {'key': 'check_update', 'label': l10n.desktopWindowTrayCheckUpdate},
     {'separator': true},
     {
       'key': 'toggle_render_mode',
