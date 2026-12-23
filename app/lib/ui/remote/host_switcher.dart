@@ -90,12 +90,7 @@ class HostSheet extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = context.l10n;
     final active = ref.watch(activeHostProvider);
-    final ssh = ref.watch(hostsProvider.select((s) => s.ssh));
-    final computers = ref.watch(computersProvider.select((s) => s.computers));
     final onThisComputer = ref.watch(thisHostPlaceProvider) != null;
-    final account = ref.watch(relayAccountProvider).value;
-    final relayHosts = account?.signedIn == true ? account!.hosts : const <RelayHost>[];
-    final unmergedRelays = unmergedRelayHosts(relayHosts, computers);
     final companion = ref.watch(slimModeProvider.select((s) => s.shows(SlimFeature.companion)));
 
     Future<void> pick(HostRef host) async {
@@ -107,6 +102,8 @@ class HostSheet extends ConsumerWidget {
       final ok = await activateHost(context, ref, host);
       if (ok && navigator.mounted) navigator.pop();
     }
+
+    final remotes = watchRemoteHostRows(context, ref, onPick: pick);
 
     // 本机 without its runtime: the row installs it, and switches to it once
     // installed (leaving the install page keeps the current host). A build
@@ -133,52 +130,24 @@ class HostSheet extends ConsumerWidget {
                 margin: const EdgeInsets.fromLTRB(SheetTitleBar.inset, 0, SheetTitleBar.inset, 12),
                 children: [
                   if (localAvailable)
-                    _HostRow(
+                    HostSwitchRow(
                       host: HostRef.local,
                       title: l10n.commonThisPhone,
                       subtitle: l10n.remoteThisPhoneDsh,
                       active: active.isLocal,
+                      status: watchHostStatus(ref, HostRef.local),
                       onTap: localMissing ? installLocal : () => pick(HostRef.local),
                     ),
                   if (onThisComputer)
-                    _HostRow(
+                    HostSwitchRow(
                       host: HostRef.thisComputer,
                       title: l10n.computerThisComputer,
                       subtitle: '',
                       active: active.isThisComputer,
+                      status: active.isThisComputer ? watchHostStatus(ref, active) : null,
                       onTap: () => pick(HostRef.thisComputer),
                     ),
-                  for (final c in computers)
-                    () {
-                      final matchedRelay = matchingRelayHost(c, relayHosts);
-                      return _HostRow(
-                        host: HostRef.computer(c.id),
-                        title: c.name,
-                        subtitle: unifiedComputerSubtitle(c, matchingRelay: matchedRelay, l10n: l10n),
-                        active: active == HostRef.computer(c.id),
-                        relay: matchedRelay != null && matchedRelay.online ? matchedRelay : null,
-                        onTap: () => pick(HostRef.computer(c.id)),
-                      );
-                    }(),
-                  for (final h in ssh)
-                    _HostRow(
-                      host: HostRef.ssh(h.id),
-                      title: h.name,
-                      subtitle: 'SSH · ${h.address}',
-                      active: active == HostRef.ssh(h.id),
-                      onTap: () => pick(HostRef.ssh(h.id)),
-                    ),
-                  for (final h in unmergedRelays)
-                    _HostRow(
-                      host: HostRef.relay(h.id, name: h.name),
-                      title: h.name,
-                      subtitle: h.platform == null
-                          ? l10n.remoteRemoteLabel
-                          : l10n.remoteRemotePlatform(RelayHost.platformLabel(h.platform!)),
-                      active: active == HostRef.relay(h.id),
-                      relay: h,
-                      onTap: () => pick(HostRef.relay(h.id, name: h.name)),
-                    ),
+                  ...remotes,
                 ],
               ),
               const AgentBackendSection(),
@@ -202,14 +171,10 @@ class HostSheet extends ConsumerWidget {
                       },
                     ),
                   SettingsTile(
-                    icon: ssh.isEmpty && unmergedRelays.isEmpty && computers.isEmpty ? AppIcons.add : AppIcons.configure,
+                    icon: remotes.isEmpty ? AppIcons.add : AppIcons.configure,
                     tinted: false,
-                    title: ssh.isEmpty && unmergedRelays.isEmpty && computers.isEmpty
-                        ? l10n.remoteConnectComputer
-                        : l10n.remoteManageHosts,
-                    subtitle: ssh.isEmpty && unmergedRelays.isEmpty && computers.isEmpty
-                        ? l10n.remoteConnectionMethods
-                        : null,
+                    title: remotes.isEmpty ? l10n.remoteConnectComputer : l10n.remoteManageHosts,
+                    subtitle: remotes.isEmpty ? l10n.remoteConnectionMethods : null,
                     onTap: () {
                       Navigator.of(context).pop();
                       onManage();
@@ -226,34 +191,80 @@ class HostSheet extends ConsumerWidget {
   }
 }
 
-class _HostRow extends ConsumerWidget {
-  const _HostRow({
+/// Shared by the phone sheet and desktop menu so paired computers and
+/// their matching Relay entries stay a single choice.
+List<Widget> watchRemoteHostRows(BuildContext context, WidgetRef ref, {required ValueChanged<HostRef> onPick}) {
+  final l10n = context.l10n;
+  final active = ref.watch(activeHostProvider);
+  final ssh = ref.watch(hostsProvider.select((s) => s.ssh));
+  final computers = ref.watch(computersProvider.select((s) => s.computers));
+  final account = ref.watch(relayAccountProvider).value;
+  final relayHosts = account?.signedIn == true ? account!.hosts : const <RelayHost>[];
+  final unmergedRelays = unmergedRelayHosts(relayHosts, computers);
+  Widget row(HostRef host, String title, String subtitle, {RelayHost? relay}) {
+    // Idle SSH hosts would need a login just to show a status dot.
+    final selected = active == host;
+    return HostSwitchRow(
+      host: host,
+      title: title,
+      subtitle: subtitle,
+      active: selected,
+      status: selected
+          ? watchHostStatus(ref, host)
+          : relay == null
+          ? null
+          : HostStatusView.ofRelayHost(relay),
+      onTap: () => onPick(host),
+    );
+  }
+
+  final rows = <Widget>[];
+  for (final c in computers) {
+    final matched = matchingRelayHost(c, relayHosts);
+    rows.add(
+      row(
+        HostRef.computer(c.id),
+        c.name,
+        unifiedComputerSubtitle(c, matchingRelay: matched, l10n: l10n),
+        relay: matched != null && matched.online ? matched : null,
+      ),
+    );
+  }
+  return [
+    ...rows,
+    for (final h in ssh) row(HostRef.ssh(h.id), h.name, 'SSH · ${h.address}'),
+    for (final h in unmergedRelays)
+      row(
+        HostRef.relay(h.id, name: h.name),
+        h.name,
+        h.platform == null ? l10n.remoteRemoteLabel : l10n.remoteRemotePlatform(RelayHost.platformLabel(h.platform!)),
+        relay: h,
+      ),
+  ];
+}
+
+class HostSwitchRow extends StatelessWidget {
+  const HostSwitchRow({
+    super.key,
     required this.host,
     required this.title,
     required this.subtitle,
     required this.active,
     required this.onTap,
-    this.relay,
+    required this.status,
   });
 
   final HostRef host;
   final String title;
-  final String subtitle;
+  final String? subtitle;
   final bool active;
   final VoidCallback onTap;
-  final RelayHost? relay;
+  final HostStatusView? status;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    // Live state for 本机 and the active remote host; presence for relay
-    // hosts; nothing for idle SSH hosts (connecting just to show a dot
-    // would cost a login).
-    final HostStatusView? view = host.isLocal || active
-        ? watchHostStatus(ref, host)
-        : relay != null
-        ? HostStatusView.ofRelayHost(relay!)
-        : null;
+    final view = status;
     return Semantics(
       key: ValueKey('host-row-${host.kind.name}-${host.id}'),
       selected: active,

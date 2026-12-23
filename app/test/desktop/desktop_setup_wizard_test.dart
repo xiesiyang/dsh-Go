@@ -148,6 +148,7 @@ void main() {
                 onFeatures: () {},
                 onSettings: () {},
                 onManageWorkspaces: () {},
+                onManageHosts: () {},
                 onUpdate: () => tapped = true,
               ),
             ),

@@ -40,7 +40,7 @@ HostStatusView watchHostStatus(WidgetRef ref, HostRef host, {bool showRelayPath 
   }
   final snapshot = ref.watch(hostLinkStatusProvider(host));
   final status = (snapshot.isLoading || snapshot.hasError ? null : snapshot.value) ?? HostLinkStatus.idle;
-  if (showRelayPath && host.kind == HostKind.relay && status.isConnected) {
+  if (showRelayPath && host.kind != HostKind.ssh && status.isConnected) {
     final path = status.network?.path ?? status.path;
     if (path != null) return HostStatusView(StatusTone.ok, path.label);
   }

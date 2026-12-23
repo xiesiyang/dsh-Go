@@ -1,4 +1,4 @@
-// The desktop window's left column: where to go, the conversations, and this computer.
+// The desktop window's left column: where to go, the conversations, and the active host.
 // Folded to 68 it keeps the icons where they were and lets the words go.
 //
 // ```
@@ -13,8 +13,8 @@
 //     修复登录重复提交      ●
 //     给设置页加深色模式
 //   …
-//   ● 书房电脑               ⚙      ●
-//     2 台设备在线                   ⚙
+//   ▭ 书房电脑         ⌄   ⠿  ⚙      ▭
+//     运行中                         ⠿
 // ```
 
 import 'dart:async';
@@ -45,6 +45,7 @@ import '../../ui/theme/theme.dart';
 import '../../ui/workspace/workspace_switcher.dart';
 import '../this_computer.dart';
 import 'desktop_bits.dart';
+import 'desktop_host_switcher.dart';
 import 'desktop_layout_state.dart';
 import 'desktop_title_bar.dart';
 
@@ -61,6 +62,7 @@ class DesktopSidebar extends ConsumerWidget {
     required this.onFeatures,
     required this.onSettings,
     required this.onManageWorkspaces,
+    required this.onManageHosts,
     this.onAgentSignIn,
     this.onUpdate,
   });
@@ -82,6 +84,7 @@ class DesktopSidebar extends ConsumerWidget {
   final VoidCallback onFeatures;
   final VoidCallback onSettings;
   final VoidCallback onManageWorkspaces;
+  final VoidCallback onManageHosts;
 
   /// Opens sign-in beside the sidebar when an agent needs an account before use.
   final ValueChanged<String>? onAgentSignIn;
@@ -166,6 +169,8 @@ class DesktopSidebar extends ConsumerWidget {
         _Foot(
           fold: foldAnim,
           onDevices: () => onSection(DesktopSection.devices),
+          onManageHosts: onManageHosts,
+          onChatShown: onChatShown,
           onFeatures: onFeatures,
           onSettings: onSettings,
         ),
@@ -730,54 +735,26 @@ class _UpdatePill extends ConsumerWidget {
   }
 }
 
-/// This computer: whether its host runs and who is connected; opens 设备.
-class _Foot extends ConsumerWidget {
-  const _Foot({required this.fold, required this.onDevices, required this.onFeatures, required this.onSettings});
+class _Foot extends StatelessWidget {
+  const _Foot({
+    required this.fold,
+    required this.onDevices,
+    required this.onManageHosts,
+    required this.onChatShown,
+    required this.onFeatures,
+    required this.onSettings,
+  });
 
   final Animation<double> fold;
   final VoidCallback onDevices;
+  final VoidCallback onManageHosts;
+  final VoidCallback onChatShown;
   final VoidCallback onFeatures;
   final VoidCallback onSettings;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final l10n = context.l10n, theme = Theme.of(context), colors = DshColors.of(context);
-    final (phase, hostName, online) = ref.watch(
-      thisComputerProvider.select(
-        (c) => (c.phase, c.gateway?.name ?? '', c.gateway?.devices.where((d) => d.online).length ?? 0),
-      ),
-    );
-    final (tone, line) = switch (phase) {
-      ThisComputerPhase.starting => (StatusTone.busy, l10n.desktopStarting),
-      ThisComputerPhase.failed => (StatusTone.error, l10n.desktopFailed),
-      ThisComputerPhase.ready => (
-        online > 0 ? StatusTone.ok : StatusTone.idle,
-        online > 0 ? l10n.desktopDevicesOnline(online) : l10n.desktopNoDeviceOnline,
-      ),
-    };
-    final name = hostName.isNotEmpty ? hostName : l10n.desktopThisComputer;
-    final dotLeft = DesktopSidebar.iconCentre - DesktopSidebar.edge - 4;
-    final dot = StatusDot(tone: tone);
-    final labels = Column(
-      mainAxisAlignment: MainAxisAlignment.center,
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          name,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          softWrap: false,
-          style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w500),
-        ),
-        Text(
-          line,
-          maxLines: 1,
-          softWrap: false,
-          overflow: TextOverflow.ellipsis,
-          style: AppType.tabular(theme.textTheme.labelSmall!.copyWith(color: colors.textTertiary)),
-        ),
-      ],
-    );
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final featuresKey = DesktopKey(
       key: const ValueKey('desktop-sidebar-features'),
       icon: AppIcons.allFeatures,
@@ -806,30 +783,14 @@ class _Foot extends ConsumerWidget {
                   right: open ? DesktopKey.defaultSize * 2 + 8 : 0,
                   top: 0,
                   height: 44,
-                  child: Tooltip(
-                    message: open ? '' : '$name · $line',
-                    child: DesktopHover(
-                      onTap: onDevices,
-                      semanticLabel: '$name，$line',
-                      child: Stack(
-                        children: [
-                          Positioned(left: dotLeft, top: 18, child: dot),
-                          Positioned(
-                            left: dotLeft + 8 + 15,
-                            right: 8,
-                            top: 0,
-                            bottom: 0,
-                            child: Offstage(
-                              offstage: !open,
-                              child: Opacity(opacity: words, child: labels),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
+                  child: DesktopHostSwitcher(
+                    words: words,
+                    onDevices: onDevices,
+                    onManage: onManageHosts,
+                    onChatShown: onChatShown,
                   ),
                 ),
-                // Beside the name unfolded, stacked under the dot folded.
+                // Beside the name unfolded, stacked under the host icon folded.
                 Positioned(
                   left: open ? null : foldedKeyLeft,
                   right: open ? DesktopKey.defaultSize + 4 : null,

@@ -31,6 +31,7 @@ import '../../ui/hive/hive_front.dart';
 import '../../ui/hive/hive_page.dart';
 import '../../ui/remote/agent_sign_in_page.dart';
 import '../../ui/remote/agents_page.dart';
+import '../../ui/remote/remote_screen.dart';
 import '../../ui/settings/settings_screen.dart';
 import '../../ui/shell/adaptive/adaptive_layout.dart';
 import '../../ui/shell/adaptive/adaptive_scaffold.dart';
@@ -368,6 +369,7 @@ class DesktopFrameState extends ConsumerState<DesktopFrame> with SingleTickerPro
           onFeatures: _openFeatures,
           onSettings: _openSettings,
           onManageWorkspaces: () => push(const WorkspacesPage()),
+          onManageHosts: () => push(const RemoteScreen()),
           onAgentSignIn: _signInAgent,
           onUpdate: () => unawaited(showUpdateSheet(context)),
         ),
