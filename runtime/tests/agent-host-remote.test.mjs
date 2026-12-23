@@ -1303,6 +1303,7 @@ for (const mode of ['control-relay', 'relay-attach', 'webrtc']) {
     assert.ok(desc.capabilities.includes('agent.backends.v1'));
     assert.ok(desc.capabilities.includes('dsh.go.agents.v1'));
     assert.ok(desc.capabilities.includes('dshgo.agents-only.v1'));
+    assert.ok(!desc.capabilities.includes('harness.terminal.v1'));
 
     // 2. Synthetic $events ready frame
     const evStreamId = uuidV7();
@@ -2030,7 +2031,7 @@ test('HostTunnel stops fail-closed on 4003 CONNECTION_REPLACED and terminal erro
   assert.equal(connects, 1, 'HostTunnel must not reconnect after 4003 CONNECTION_REPLACED');
 });
 
-test('HostTunnel local DSH proxy rejects path traversal, returns DSH_PROXY_ERROR on unreachable DSH, and clears stale stream cookie', TIMEOUT, async t => {
+test('HostTunnel local DSH proxy validates paths, refreshes cookies, bridges terminal input and reports DSH_PROXY_ERROR', TIMEOUT, async t => {
   const undo = cleanup(t);
   const mock = createMockRemoteServer();
   await mock.start();
@@ -2041,6 +2042,7 @@ test('HostTunnel local DSH proxy rejects path traversal, returns DSH_PROXY_ERROR
   let activeCookie = 'dsh-auth-local=cookie-1';
   let requireCookie = 'dsh-auth-local=cookie-1';
   const dshWsSockets = new Set();
+  const terminalFrames = [];
 
   const fakeDshServer = http.createServer((req, res) => {
     const u = new URL(req.url, 'http://127.0.0.1');
@@ -2071,6 +2073,10 @@ test('HostTunnel local DSH proxy rejects path traversal, returns DSH_PROXY_ERROR
     ws.once('close', () => dshWsSockets.delete(ws));
     ws.on('message', text => {
       const msg = JSON.parse(text);
+      if (msg.endpoint === 'terminal/attach' || msg.type === 'item') {
+        terminalFrames.push({ ws, msg });
+        return;
+      }
       if (msg.type === 'open') {
         ws.send(JSON.stringify({ type: 'item', streamId: msg.streamId, value: { refreshed: true, cookie: req.headers.cookie } }));
         ws.send(JSON.stringify({ type: 'end', streamId: msg.streamId }));
@@ -2157,6 +2163,50 @@ test('HostTunnel local DSH proxy rejects path traversal, returns DSH_PROXY_ERROR
   assert.equal(freshFrame.data.value.refreshed, true);
   assert.equal(freshFrame.data.value.cookie, 'dsh-auth-local=cookie-2');
   assert.equal(loginCount, 2);
+
+  await t.test('terminal/follow borrows a local attach and only acknowledges input once DSH accepts it', async () => {
+    const desc = await client.rpc('harness.transport.describe');
+    assert.ok(desc.capabilities.includes('harness.terminal.v1'));
+    const streamId = uuidV7();
+    const target = { agentId: 'session', id: 'pty', attachmentId: 'window' };
+    const input = (endpoint, args) => client.rpc('harness.remote.call', { endpoint, payload: { args: { ...target, ...args } } });
+    const follow = { streamId, endpoint: 'terminal/follow', payload: { args: target } };
+    await client.rpc('harness.remote.stream.open', follow);
+    await assert.rejects(client.rpc('harness.remote.stream.open', follow), { code: 'BAD_REQUEST' });
+    await assert.rejects(client.rpc('harness.remote.stream.open', { ...follow, streamId: uuidV7() }), { code: 'BAD_REQUEST' });
+    const { ws, msg } = await until(() => terminalFrames[0]);
+    assert.deepEqual(msg, {
+      type: 'open', streamId, endpoint: 'terminal/attach', payload: { args: { agentId: 'session', id: 'pty' } },
+    });
+    const send = value => ws.send(JSON.stringify({ type: 'item', streamId, value }));
+    const frames = () => client.events.filter(e => e.event === 'harness.remote.frame' && e.data.streamId === streamId);
+    send({ type: 'snapshot', writable: true, info: { id: 'pty' } });
+    assert.equal((await until(() => frames()[0])).data.value.info.controllerId, 'window');
+    for (const other of [{ agentId: 'other' }, { id: 'other' }, { attachmentId: 'other' }]) {
+      assert.equal((await input('terminal/write', { ...other, data: 'x' })).error.code, 'terminal/unavailable');
+    }
+
+    const write = input('terminal/write', { data: 'ls\r' });
+    assert.deepEqual((await until(() => terminalFrames[1])).msg.value, { type: 'write', sequence: 1, data: 'ls\r' });
+    send({ type: 'ack', sequence: 1 });
+    assert.equal((await write).ok, true);
+    const resize = input('terminal/resize', { cols: 90, rows: 30 });
+    assert.deepEqual((await until(() => terminalFrames[2])).msg.value, { type: 'resize', sequence: 2, cols: 90, rows: 30 });
+    send({ type: 'ack', sequence: 2, refusal: 'read-only' });
+    assert.equal((await resize).error.details.reason, 'read-only');
+    send({ type: 'state', writable: false, info: { id: 'pty' } });
+    assert.deepEqual((await until(() => frames()[1])).data.value, { type: 'state', writable: false, info: { id: 'pty' } });
+    assert.equal((await input('terminal/write', { data: 'x' })).error.code, 'terminal/control-unavailable');
+
+    send({ type: 'state', writable: true, info: { id: 'pty' } });
+    await until(() => frames()[2]);
+    const pending = input('terminal/write', { data: 'y' });
+    await until(() => terminalFrames[3]);
+    await client.rpc('harness.remote.stream.close', { streamId });
+    assert.equal((await pending).error.code, 'terminal/unavailable');
+    assert.equal((await input('terminal/write', { data: 'z' })).error.code, 'terminal/unavailable');
+    assert.equal(terminalFrames.length, 4);
+  });
 
   // 4. Unreachable local DSH returns DSH_PROXY_ERROR immediately (never hangs 65s)
   currentDshEndpoint = { port: closedPort, token: 'dsh-tok' };
