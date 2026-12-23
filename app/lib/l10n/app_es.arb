@@ -589,6 +589,8 @@
   "agentBackendHistoryTitle": "Sesiones de {name}",
   "agentBackendHistoryEmpty": "Aún no hay sesiones para continuar",
   "agentBackendHistoryFailed": "No se pudieron leer las sesiones anteriores",
+  "agentArchiveBody": "Esta sesión se ocultará de la lista principal en todos los clientes que compartan este historial de Codex. Se conservarán los mensajes.",
+  "agentArchiveBusy": "Espera a que termine la sesión para archivarla.",
   "agentBackendDetectFailed": "Error al detectar; toca para reintentar",
   "agentBackendMore": "Más agentes",
   "agentBackendUseAnyway": "Usar de todos modos",

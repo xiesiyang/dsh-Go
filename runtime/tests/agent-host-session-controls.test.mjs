@@ -11,10 +11,10 @@ import { createAgentCommands as bridgeCommands, runAgentCommand as bridgeRun } f
 const tick = () => new Promise(resolve => setImmediate(resolve));
 const ok = reply => { assert.equal(reply.ok, true, JSON.stringify(reply.error)); return reply.result; };
 
-function fixture(t, Hub, commands, run) {
+function fixture(t, Hub, commands, run, catalogs = {}) {
   const root = mkdtempSync(join(tmpdir(), 'agent-session-controls-'));
   const sessions = new Map();
-  const backend = id => ({ id, descriptor: { label: id }, detect: async () => ({ installed: true }), async open(target) {
+  const backend = id => ({ id, catalog: catalogs[id], descriptor: { label: id }, detect: async () => ({ installed: true }), async open(target) {
     const listeners = new Set(), key = `${id}/${target.sessionId}`;
     const session = {
       ref: { backendId: id, sessionId: target.sessionId }, cwd: root, status: 'running', capabilities: {},
@@ -36,6 +36,52 @@ function fixture(t, Hub, commands, run) {
 }
 
 for (const [name, Hub, commands, run] of [['host', HostHub, hostCommands, hostRun], ['bridge', BridgeHub, bridgeCommands, bridgeRun]]) {
+  test(`${name}: archive uses only Codex native archive and invalidates every cached folder`, async t => {
+    const calls = [];
+    const catalog = {
+      deleteAction: 'archive',
+      async list() { return calls.length ? [] : [{ id: 'saved', cwd: '/work' }]; },
+      async delete(id, cwd) { calls.push([id, cwd]); },
+    };
+    const f = fixture(t, Hub, commands, run, { codex: catalog, claude: { ...catalog, deleteAction: 'delete' } });
+    const { backends } = ok(await f.call({ op: 'list' }));
+    assert.deepEqual(backends.filter(b => b.canArchive).map(b => b.id), ['codex']);
+    const request = { op: 'archive', backend: 'codex', sessionId: 'saved', cwd: '/work' };
+    assert.equal((await f.call({ ...request, sessionId: '' })).error.code, 'bad-request');
+    assert.equal((await f.call({ ...request, backend: 'claude' })).error.code, 'unsupported');
+    catalog.deleteAction = 'delete';
+    assert.equal((await f.call(request)).error.code, 'unsupported');
+    catalog.deleteAction = 'archive';
+    for (const cwd of [undefined, '/work']) assert.equal((await f.hub.sessions('codex', { cwd })).length, 1);
+    ok(await f.call(request));
+    assert.deepEqual(calls, [['saved', '/work']]);
+    for (const cwd of [undefined, '/work']) assert.deepEqual(await f.hub.sessions('codex', { cwd, cached: true }), []);
+  });
+
+  test(`${name}: archive refuses busy threads and retires an idle one only after success`, async t => {
+    const gate = Promise.withResolvers();
+    const catalog = { deleteAction: 'archive', async delete() { throw new Error('refused'); } };
+    const f = fixture(t, Hub, commands, run, { codex: catalog });
+    const key = await f.open('codex', 'saved');
+    const session = f.sessions.get(key);
+    const request = { op: 'archive', backend: 'codex', sessionId: 'saved' };
+    for (const status of ['running', 'requires-action']) {
+      session.status = status;
+      assert.equal((await f.call(request)).error.code, 'session-busy');
+    }
+    session.status = 'idle';
+    assert.equal((await f.call(request)).error.code, 'archive-failed');
+    assert.equal(session.status, 'idle');
+    catalog.delete = () => gate.promise;
+    const archive = f.call(request);
+    await tick();
+    const result = await f.hub.submit(key, { text: 'wait', clientMessageId: 'm' });
+    gate.resolve();
+    ok(await archive);
+    assert.equal(result.dropped, true);
+    assert.equal(session.status, 'disposed');
+  });
+
   test(`${name}: live status reports instance start, activity and attached observer count`, async t => {
     t.mock.timers.enable({ apis: ['Date'], now: 1000 });
     const f = fixture(t, Hub, commands, run);

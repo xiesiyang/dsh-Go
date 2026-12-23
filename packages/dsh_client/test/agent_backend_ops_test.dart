@@ -39,6 +39,22 @@ class _Socket extends StreamView<dynamic> implements WebSocket {
 }
 
 void main() {
+  test('archive requires an advertised capability and addresses the saved thread, not a live key', () async {
+    expect(AgentBackendInfo.fromJson({'id': 'codex'}).canArchive, isFalse);
+    final backend = AgentBackendInfo.fromJson({'id': 'codex', 'canArchive': true});
+    expect(AgentBackendInfo.fromJson(backend.toSummaryJson()).canArchive, isTrue);
+    final (socket, channel) = fixture();
+    socket.result = {};
+    await channel.archive(backend.id, 'saved', cwd: '/work');
+    expect(socket.sent.single, containsPair('op', 'archive'));
+    expect(socket.sent.single, containsPair('backend', 'codex'));
+    expect(socket.sent.single, containsPair('sessionId', 'saved'));
+    expect(socket.sent.single, containsPair('cwd', '/work'));
+    socket.error = {'code': 'session-busy', 'message': 'busy'};
+    await expectLater(channel.archive('codex', 'busy'), throwsA(isA<DshRemoteException>()
+        .having((e) => e.code, 'code', 'agent-backends/session-busy')));
+  });
+
   test('backend auth preserves the host view and names one explicit action per request', () async {
     final (socket, channel) = fixture();
     const base = {'backend': 'codex', 'method': 'device-code', 'command': 'codex login --device-auth', 'login': true};

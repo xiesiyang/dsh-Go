@@ -194,6 +194,8 @@ DeepSeek 对话导入由 `packages/dsh_client/lib/src/deepseek_import_api.dart` 
 
 外部 agent 会话目录的 WS `sessions` 命令可用 `cached:true` 先取最近成功值，再由原通道接收后台刷新结果；缓存归 hub，通知归请求通道，旧值回包先于刷新推送。HTTP 与 Remote 保持现读；范围、失效与关闭规则见 [目录缓存契约](design/bridge-contract.md#外部-agent-会话目录缓存)。两个入口的 hub、命令校验和 WS 处理保持同一语义；回归见 `runtime/tests/agent-host-catalog-cache.test.mjs` 与 `agent-host-catalog-lifecycle.test.mjs`。
 
+Codex 会话可从侧栏 `app/lib/ui/shell/drawer/agent_session_list.dart` 或历史列表 `app/lib/ui/chat/agent/agent_history_sheet.dart` 长按归档。主机在 `list` 声明 `canArchive`，`AgentChannel.archive` 经 WS 或 Remote `agentBackends/call` 调用两份 `agents/commands.js` 和 `hub.js`，由 Codex 原生 `thread/archive` 处理，见 [归档契约](design/bridge-contract.md#codex-会话归档)。回归见 `runtime/tests/agent-host-session-controls.test.mjs` 和 `app/test/drawer/agent_session_list_test.dart`。
+
 独立主机的 `acp:dsh` 会话先由 `lib/agents/catalog-filter.js` 读取投影缓存。缺失的标题和时间、预览及 ACP 恢复时未回放的历史由 `lib/agents/dsh-history.js` 只读本机 DSH v4 日志补齐，见 `runtime/tests/agent-host-dsh-history.test.mjs`。托管 Web 的探测与复用见 `runtime/agent-host/lib/dsh.js` 和 `runtime/tests/agent-host-dsh.test.mjs`。
 
 外部 agent 的资源默认值在 hub 构造时按宿主启动标记选择：`DSH_GO_RUNTIME_ROOT`（Android）或 `DSH_GO_OHOS_NATIVE_LIBRARY_DIR`（OHOS/iOS）非空时，最多 2 个会话、空闲阈值 10 分钟；电脑仍为 4 个、30 分钟。owner 可通过 `settings` 读取和保存 `idleMinutes` / `maxLive`，数据由两份 `agents/session-settings.js` 存在各自 host 的数据目录，保存成功后应用；新开会话先读取保存的限制，调低 `maxLive` 不直接关闭已有忙会话，见 [资源设置契约](design/bridge-contract.md#外部-agent-资源设置)。手机 ACP 后端的检测等待上限为 45 秒，其他检测仍为 20 秒；这是主机等待上限，超时不表示已终止后端探测。非零阈值每 60 秒检查，仅处理无观察者且 idle/disposed 的会话；0 在空闲且无人观察时立即关闭，包括第一次 attach 前的空档。满了再开新会话时先关最久没动的空闲会话，旧实例清理完才复用容量。此策略依据实际承载 hub 的宿主，与观察者 App 的平台无关；回归见 `runtime/tests/agent-host-settings.test.mjs`、`runtime/tests/agent-host-limits.test.mjs`、`runtime/tests/agent-host-phone-defaults.test.mjs`。

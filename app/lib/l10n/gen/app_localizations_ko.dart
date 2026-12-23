@@ -1927,6 +1927,12 @@ class L10nKo extends L10n {
   String get agentBackendHistoryFailed => '이전 세션을 불러오지 못했어요';
 
   @override
+  String get agentArchiveBody => '같은 Codex 기록을 사용하는 모든 클라이언트의 기본 목록에서 이 세션이 숨겨집니다. 대화 기록은 유지됩니다.';
+
+  @override
+  String get agentArchiveBusy => '세션이 끝난 후 보관해 주세요.';
+
+  @override
   String get agentBackendDetectFailed => '확인에 실패했어요. 탭하여 다시 시도하세요';
 
   @override

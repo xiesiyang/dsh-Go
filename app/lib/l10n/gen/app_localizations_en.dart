@@ -2006,6 +2006,13 @@ class L10nEn extends L10n {
   String get agentBackendHistoryFailed => 'Couldn\'t read past sessions';
 
   @override
+  String get agentArchiveBody =>
+      'This chat will be hidden from the default list on all clients sharing this Codex history. Its messages will be kept.';
+
+  @override
+  String get agentArchiveBusy => 'Wait for the session to finish before archiving it.';
+
+  @override
   String get agentBackendDetectFailed => 'Couldn\'t check; tap to retry';
 
   @override

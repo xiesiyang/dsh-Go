@@ -24,6 +24,8 @@
   "agentBackendHistoryTitle": "Сессии {name}",
   "agentBackendHistoryEmpty": "Пока нет сессий, которые можно продолжить",
   "agentBackendHistoryFailed": "Не удалось загрузить историю сессий",
+  "agentArchiveBody": "Сессия будет скрыта из основного списка во всех клиентах с общей историей Codex. Сообщения сохранятся.",
+  "agentArchiveBusy": "Дождитесь завершения сессии, чтобы отправить её в архив.",
   "agentBackendDetectFailed": "Не удалось проверить, нажмите для повтора",
   "agentBackendMore": "Другие агенты",
   "agentBackendUseAnyway": "Всё равно использовать",

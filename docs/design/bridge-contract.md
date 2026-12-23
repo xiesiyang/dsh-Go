@@ -180,6 +180,12 @@ ACP 重新检测期间可能暂时没有 catalog。此时 cached 请求仍回同
 
 省略 `cached` 仍每次现读。HTTP GET `/agent-backends/sessions` 与 Remote `agentBackends/call` 的 `sessions` 目前也保持现读；Remote watch 仍只接受已有 live key，不提供目录缓存推送。当前 Dart 客户端继续使用现有现读入口，WS 缓存字段不表示客户端已经接入刷新通知。
 
+#### Codex 会话归档
+
+当 Codex 的目录适配器提供 `delete` 且明确声明 `deleteAction:'archive'` 时，`list` 的 Codex 行带 `canArchive:true`。客户端据此开放归档。WS 和 Remote `agentBackends/call` 共用 `{op:'archive',backend:'codex',sessionId,cwd?}`，按已保存的会话 ID 调用 Codex `thread/archive`，不必先打开会话。其他后端和未声明归档语义的实现返回 `unsupported`，旧主机无此命令。
+
+主机拒绝归档正在工作、等待操作或仍有输入待处理的会话（`session-busy`）。归档期间拒收新输入。Codex 报错时返回 `archive-failed`，保留原列表和空闲实例。成功后主机使该后端所有目录缓存失效，关闭对应的空闲实例并回复 `{}`。客户端清除各目录中该条缓存，若正在查看该会话则转到新对话。Codex 默认查询使用 `archived:false`，共用同一份历史的客户端刷新后都能看到变化。
+
 #### 不启动 agent 的历史预览
 
 `{op:'preview',backend,sessionId,cwd?,limit?}` 从磁盘读一个已保存会话最近的历史：不启动 agent，不占活会话名额，也不进计费、回合状态和实时去重。`limit` 是正整数的事件预算，省略时由后端取 200；为了从一个完整回合开头给起，返回的事件可能略多于 `limit`。

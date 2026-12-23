@@ -1162,6 +1162,8 @@
   },
   "agentBackendHistoryEmpty": "还没有能继续的会话",
   "agentBackendHistoryFailed": "读不到历史会话",
+  "agentArchiveBody": "归档会保留聊天记录。共用这份 Codex 历史的客户端都会在默认列表中隐藏该会话。",
+  "agentArchiveBusy": "会话仍在运行，请等它结束后再归档。",
   "agentBackendDetectFailed": "检测失败，点按重试",
   "agentBackendMore": "更多 Agent",
   "agentBackendUseAnyway": "仍然使用",

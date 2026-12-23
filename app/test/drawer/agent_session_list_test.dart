@@ -4,6 +4,8 @@ import 'package:dsh_app/l10n/l10n.dart';
 import 'package:dsh_app/state/agent_backend_state.dart';
 import 'package:dsh_app/state/connection_state.dart';
 import 'package:dsh_app/state/hosts_state.dart';
+import 'package:dsh_app/state/workspaces_state.dart';
+import 'package:dsh_app/ui/chat/agent/agent_history_sheet.dart';
 import 'package:dsh_app/ui/features/feature_format.dart' show formatWhen;
 import 'package:dsh_app/ui/shell/drawer/agent_session_list.dart';
 import 'package:dsh_app/ui/shell/drawer/session_tile.dart';
@@ -19,6 +21,8 @@ class _SessionsCarrier extends DshCarrier {
   _SessionsCarrier(this.sessions);
 
   final List<Map<String, Object?>> sessions;
+  final archives = <Map>[];
+  bool busy = false;
 
   @override
   String get kind => 'remote-test';
@@ -29,6 +33,13 @@ class _SessionsCarrier extends DshCarrier {
   @override
   Future<RpcResult> call(String endpoint, Map<String, Object?> args, {Duration? timeout}) async {
     if (endpoint == agentBackendsCallEndpoint) {
+      final request = args['request'] as Map;
+      if (request['op'] == 'archive') {
+        archives.add(request);
+        if (busy) return const RpcOk({'ok': false, 'error': {'code': 'session-busy', 'message': 'busy'}});
+        sessions.removeWhere((row) => row['id'] == request['sessionId']);
+        return const RpcOk({'ok': true, 'result': {}});
+      }
       return RpcOk({'ok': true, 'result': {'sessions': sessions}});
     }
     return const RpcOk({});
@@ -53,6 +64,9 @@ class _FixedAgentChat extends AgentChatController {
   final AgentChatView _view;
   @override
   AgentChatView build() => _view;
+
+  @override
+  Future<void> newChat() async => state = AgentChatView(backendId: _view.backendId);
 }
 
 Widget _tileHost(AgentSessionRow row, {bool folder = true, Locale locale = AppLocale.zhCN}) => MaterialApp(
@@ -76,6 +90,97 @@ void main() {
     AppLocale.use(AppLocale.zhCN);
   });
   tearDown(() => AppLocale.use(AppLocale.zhCN));
+
+  for (final history in [false, true]) {
+    testWidgets('Codex archive in ${history ? 'history' : 'drawer'} waits for the remote host', (tester) async {
+      final carrier = _SessionsCarrier([
+        {'id': 'old', 'title': 'Old thread', 'cwd': '/work'},
+        {'id': 'keep', 'title': 'Keep this', 'cwd': '/work'},
+      ]);
+      final client = DshClient.withCarrier(carrier);
+      addTearDown(client.close);
+      final host = HostRef.computer('archive-$history');
+      var canArchive = false;
+      final current = history ? 'keep' : 'old';
+      final container = ProviderContainer(
+        overrides: [
+          activeHostProvider.overrideWith(() => _FixedHost(host)),
+          agentBackendsConnectionProvider.overrideWithValue(
+            HostConnection(client: client, isLocal: false, kind: host.kind, hostId: host.id),
+          ),
+          activeAgentBackendProvider.overrideWithValue('codex'),
+          selectedWorkspaceProvider.overrideWithValue(null),
+          agentBackendsProvider.overrideWith(
+            (ref) async => AgentBackendsSnapshot(
+              backends: [
+                AgentBackendInfo(id: 'codex', label: 'Codex', installed: true, acp: false, canArchive: canArchive),
+              ],
+              live: const [],
+            ),
+          ),
+          agentChatProvider.overrideWith(
+            () => _FixedAgentChat(
+              AgentChatView(
+                backendId: 'codex',
+                saved: (sessionId: current, cwd: '/work', title: history ? 'Keep this' : 'Old thread'),
+              ),
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      container.listen(agentSessionsProvider('/work'), (_, _) {});
+      await container.read(agentSessionsProvider('/work').notifier).refresh();
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            theme: buildLightTheme(),
+            locale: AppLocale.zhCN,
+            supportedLocales: AppLocale.supported,
+            localizationsDelegates: const [L10n.delegate, ...GlobalMaterialLocalizations.delegates],
+            home: Scaffold(
+              body: history
+                  ? AgentHistorySheet(label: 'Codex', onPick: (_) => fail('unexpected resume'))
+                  : AgentSessionDrawerList(onClose: () => fail('unexpected drawer close')),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final oldTile = find.ancestor(of: find.text('Old thread'), matching: find.byType(InkWell)).first;
+      expect(tester.widget<InkWell>(oldTile).onLongPress, isNull);
+      canArchive = true;
+      container.invalidate(agentBackendsProvider);
+      await tester.pumpAndSettle();
+      await tester.longPress(find.text('Old thread'));
+      await tester.pumpAndSettle();
+      expect(find.text(appL10n.agentArchiveBody), findsOneWidget);
+      await tester.tap(find.text(appL10n.commonCancel));
+      await tester.pumpAndSettle();
+      expect(carrier.archives, isEmpty);
+
+      carrier.busy = true;
+      await tester.longPress(find.text('Old thread'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(appL10n.shellArchive));
+      await tester.pumpAndSettle();
+      expect(find.text(appL10n.agentArchiveBusy), findsOneWidget);
+      expect(container.read(agentChatProvider).sessionId, current);
+      expect(carrier.archives.single, {'op': 'archive', 'backend': 'codex', 'sessionId': 'old', 'cwd': '/work'});
+      carrier.busy = false;
+      await tester.tap(find.text(appL10n.shellArchive));
+      await tester.pumpAndSettle();
+      expect(find.text('Old thread'), findsNothing);
+      expect(find.text('Keep this'), findsOneWidget);
+      expect(container.read(agentChatProvider).sessionId, history ? 'keep' : null);
+      expect(container.read(agentSessionRowsProvider('/work')).map((row) => row.session.id), ['keep']);
+      final prefs = await SharedPreferences.getInstance();
+      final cached = prefs.getString('agent_sessions_v1.computer.${host.id}.codex')!;
+      expect(cached, contains('Keep this'));
+      expect(cached, isNot(contains('Old thread')));
+    });
+  }
 
   group('agentSessionTitle & agentSessionDetail', () {
     final validTime = DateTime(2025, 3, 5, 9, 15);

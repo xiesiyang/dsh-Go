@@ -2032,6 +2032,13 @@ class L10nEs extends L10n {
   String get agentBackendHistoryFailed => 'No se pudieron leer las sesiones anteriores';
 
   @override
+  String get agentArchiveBody =>
+      'Esta sesión se ocultará de la lista principal en todos los clientes que compartan este historial de Codex. Se conservarán los mensajes.';
+
+  @override
+  String get agentArchiveBusy => 'Espera a que termine la sesión para archivarla.';
+
+  @override
   String get agentBackendDetectFailed => 'Error al detectar; toca para reintentar';
 
   @override

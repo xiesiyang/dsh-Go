@@ -2089,6 +2089,13 @@ class L10nRu extends L10n {
   String get agentBackendHistoryFailed => 'Не удалось загрузить историю сессий';
 
   @override
+  String get agentArchiveBody =>
+      'Сессия будет скрыта из основного списка во всех клиентах с общей историей Codex. Сообщения сохранятся.';
+
+  @override
+  String get agentArchiveBusy => 'Дождитесь завершения сессии, чтобы отправить её в архив.';
+
+  @override
   String get agentBackendDetectFailed => 'Не удалось проверить, нажмите для повтора';
 
   @override

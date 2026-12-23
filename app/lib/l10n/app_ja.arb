@@ -589,6 +589,8 @@
   "agentBackendHistoryTitle": "{name} の過去のセッション",
   "agentBackendHistoryEmpty": "再開できるセッションはまだありません",
   "agentBackendHistoryFailed": "過去のセッションを読み込めませんでした",
+  "agentArchiveBody": "同じ Codex 履歴を使うすべてのクライアントの通常の一覧から、このセッションが非表示になります。会話の記録は残ります。",
+  "agentArchiveBusy": "セッションの終了後にアーカイブしてください。",
   "agentBackendDetectFailed": "検出に失敗しました（タップで再試行）",
   "agentBackendMore": "その他のエージェント",
   "agentBackendUseAnyway": "このまま使用",

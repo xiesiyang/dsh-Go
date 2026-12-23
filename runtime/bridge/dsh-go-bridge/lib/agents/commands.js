@@ -431,6 +431,13 @@ export function createAgentCommands(hub, {
     async sessions(message) {
       return catalog(str(message.backend, 128) ?? '', { cwd: str(message.cwd), locale: message.lang, cached: message.cached === true });
     },
+    async archive(message) {
+      const backend = str(message.backend, 128);
+      const sessionId = str(message.sessionId, 512);
+      if (!backend || !sessionId) throw bad('backend and sessionId are required');
+      await hub.archive(backend, sessionId, folderOf(str(message.cwd)));
+      return {};
+    },
     async preview(message) {
       const sessionId = str(message.sessionId, 512);
       if (!sessionId) throw bad('sessionId is required');

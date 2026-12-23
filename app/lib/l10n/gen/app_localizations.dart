@@ -3637,6 +3637,18 @@ abstract class L10n {
   /// **'读不到历史会话'**
   String get agentBackendHistoryFailed;
 
+  /// No description provided for @agentArchiveBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'归档会保留聊天记录。共用这份 Codex 历史的客户端都会在默认列表中隐藏该会话。'**
+  String get agentArchiveBody;
+
+  /// No description provided for @agentArchiveBusy.
+  ///
+  /// In zh, this message translates to:
+  /// **'会话仍在运行，请等它结束后再归档。'**
+  String get agentArchiveBusy;
+
   /// No description provided for @agentBackendDetectFailed.
   ///
   /// In zh, this message translates to:

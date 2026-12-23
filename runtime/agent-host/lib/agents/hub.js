@@ -121,6 +121,8 @@ const withTimeout = (promise, ms, fallback) => {
 };
 
 const kindOf = id => (id.startsWith('acp:') ? 'acp' : 'native');
+// Other catalogs may permanently delete the session.
+const canArchive = backend => backend?.id === 'codex' && backend.catalog?.deleteAction === 'archive' && typeof backend.catalog.delete === 'function';
 const optional = (name, value) => (value === undefined ? {} : { [name]: value });
 const levelOf = level => ({ id: level.id, label: level.label, ...optional('description', level.description) });
 const commandOf = command => ({ name: command.name, ...optional('description', command.description), ...optional('argumentHint', command.argumentHint) });
@@ -685,6 +687,7 @@ export class AgentHub {
         oauth,
         // ACP detection may clear its catalog while another list uses the previous result.
         resumable: kindOf(backend.id) === 'acp' ? detection?.installed === true : backend.catalog !== undefined,
+        ...(canArchive(backend) ? { canArchive: true } : {}),
       };
     }));
 
@@ -1248,6 +1251,32 @@ export class AgentHub {
     return rows;
   }
 
+  archive(backendId, sessionId, cwd) {
+    // Serialize with resume so an opening thread cannot become live during archive.
+    const step = this.#opening.then(async () => {
+      const backend = (await this.#backends()).backends.get(backendId);
+      if (!canArchive(backend)) throw new AgentError('unsupported', 'this backend cannot archive sessions');
+      const key = `${backendId}/${sessionId}`;
+      const live = this.#live.get(key);
+      if (live && (live.session.status !== 'idle' || live.activeTurn || live.cancellation || live.claiming ||
+          live.queue.length || [...live.submissions.values()].some(entry => entry.receipt?.state === 'received'))) {
+        throw new AgentError('session-busy', 'this session is still working');
+      }
+      if (live) live.archiving = true;
+      try {
+        await backend.catalog.delete(sessionId, cwd);
+      } catch (error) {
+        throw new AgentError('archive-failed', String(error?.message ?? error));
+      } finally {
+        if (live) live.archiving = false;
+      }
+      this.#catalogs.delete(backendId);
+      if (live) await this.close(key);
+    });
+    this.#opening = step.catch(() => {});
+    return step;
+  }
+
   /** Open a session (or find the live one) and return its key; attach to receive its events. */
   async start(options) {
     for (;;) {
@@ -1582,6 +1611,7 @@ export class AgentHub {
       return refuse(String(error?.message ?? error));
     }
     if (this.#live.get(live.key) !== live) return refuse('this session is no longer running on the host', staged);
+    if (live.archiving) return refuse('this session is being archived', staged);
     if (live.cancellation) return refuse('a cancellation is still unsettled for this session', staged);
     if (kindOf(live.backendId) === 'acp' && (placement === 'followup' || placement === 'steer')) {
       if (live.queue.length > 0 || live.session.status !== 'idle') {

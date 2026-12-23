@@ -1927,6 +1927,12 @@ class L10nJa extends L10n {
   String get agentBackendHistoryFailed => '過去のセッションを読み込めませんでした';
 
   @override
+  String get agentArchiveBody => '同じ Codex 履歴を使うすべてのクライアントの通常の一覧から、このセッションが非表示になります。会話の記録は残ります。';
+
+  @override
+  String get agentArchiveBusy => 'セッションの終了後にアーカイブしてください。';
+
+  @override
   String get agentBackendDetectFailed => '検出に失敗しました（タップで再試行）';
 
   @override

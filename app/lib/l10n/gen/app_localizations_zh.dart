@@ -1927,6 +1927,12 @@ class L10nZh extends L10n {
   String get agentBackendHistoryFailed => '读不到历史会话';
 
   @override
+  String get agentArchiveBody => '归档会保留聊天记录。共用这份 Codex 历史的客户端都会在默认列表中隐藏该会话。';
+
+  @override
+  String get agentArchiveBusy => '会话仍在运行，请等它结束后再归档。';
+
+  @override
   String get agentBackendDetectFailed => '检测失败，点按重试';
 
   @override

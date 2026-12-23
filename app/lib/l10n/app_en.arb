@@ -589,6 +589,8 @@
   "agentBackendHistoryTitle": "{name} sessions",
   "agentBackendHistoryEmpty": "No sessions to continue yet",
   "agentBackendHistoryFailed": "Couldn't read past sessions",
+  "agentArchiveBody": "This chat will be hidden from the default list on all clients sharing this Codex history. Its messages will be kept.",
+  "agentArchiveBusy": "Wait for the session to finish before archiving it.",
   "agentBackendDetectFailed": "Couldn't check; tap to retry",
   "agentBackendMore": "More agents",
   "agentBackendUseAnyway": "Use anyway",

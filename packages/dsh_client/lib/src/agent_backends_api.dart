@@ -59,6 +59,7 @@ class AgentBackendInfo {
     this.loginInSession = false,
     this.installVersion,
     this.resumable = false,
+    this.canArchive = false,
     this.apiKey,
     this.activeChannel,
     this.oauth,
@@ -89,6 +90,7 @@ class AgentBackendInfo {
       loginInSession: asBool(map['loginInSession']) ?? false,
       installVersion: asString(asMapOrEmpty(map['install'])['version']),
       resumable: asBool(map['resumable']) ?? false,
+      canArchive: asBool(map['canArchive']) ?? false,
       apiKey: map['apiKey'] == null ? null : AgentApiKey.fromJson(map['apiKey']),
       activeChannel: activeChannelMap == null ? null : AgentActiveChannelSummary.fromJson(activeChannelMap),
       oauth: asString(map['oauth']),
@@ -130,6 +132,7 @@ class AgentBackendInfo {
   /// The Host can install the missing component itself (the Claude SDK).
   final String? installVersion;
   final bool resumable;
+  final bool canArchive;
 
   /// The API key new sessions run on instead of the account sign-in (no tail here).
   final AgentApiKey? apiKey;
@@ -202,6 +205,7 @@ class AgentBackendInfo {
     if (loginInSession) 'loginInSession': true,
     if (installVersion != null) 'install': {'version': installVersion},
     if (resumable) 'resumable': true,
+    if (canArchive) 'canArchive': true,
     if (apiKey case final key?)
       'apiKey': {'id': key.id, 'name': key.name, 'keyTail': ?key.keyTail},
     if (activeChannel case final channel?)
@@ -939,6 +943,9 @@ class AgentChannel {
 
   /// Ends the session on the Host (its process stops).
   Future<void> close(String key) => request('close', {'key': key});
+
+  Future<void> archive(String backend, String sessionId, {String? cwd}) =>
+      request('archive', {'backend': backend, 'sessionId': sessionId, 'cwd': ?cwd});
 
   /// Ends every live session of [backend] (all backends when null), working
   /// ones too; how many there were.
