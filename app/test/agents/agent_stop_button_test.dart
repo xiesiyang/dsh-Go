@@ -11,6 +11,7 @@ import 'dart:typed_data';
 import 'package:dsh_app/desktop/platform.dart';
 import 'package:dsh_app/state/agent_backend_state.dart';
 import 'package:dsh_app/state/agent_transcript_cache.dart';
+import 'package:dsh_app/state/android_features.dart';
 import 'package:dsh_app/state/attachments.dart';
 import 'package:dsh_app/state/composer_quote.dart';
 import 'package:dsh_app/state/connection_state.dart';
@@ -184,8 +185,22 @@ void main() {
     AgentChatController controller() => container.read(agentChatProvider.notifier);
     Iterable<String> operations() => host.requests.map((r) => r['op'] as String);
 
-    Future<void> showChat(WidgetTester tester, String id, {bool kept = true, bool restore = true}) async {
-      usePhoneView(tester);
+    Future<void> showChat(
+      WidgetTester tester,
+      String id, {
+      bool kept = true,
+      bool restore = true,
+      String? desktop,
+    }) async {
+      if (desktop == null) {
+        usePhoneView(tester);
+      } else {
+        debugDesktop = true;
+        addTearDown(() => debugDesktop = false);
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = const Size(1280, 800);
+        addTearDown(tester.view.reset);
+      }
       SharedPreferences.setMockInitialValues({
         if (restore)
           'agent_session.ssh.$id.claude': jsonEncode({'sessionId': 'saved', 'cwd': '/work', 'title': 'Saved'}),
@@ -215,6 +230,7 @@ void main() {
         testApp(
           const AgentChatScreen(),
           overrides: [
+            if (desktop != null) operatingSystemProvider.overrideWithValue(desktop),
             activeHostProvider.overrideWith(() => _FixedHost(HostRef.ssh(id))),
             agentBackendChoiceProvider.overrideWith(() => _FixedChoice('claude')),
             agentTranscriptCacheProvider.overrideWithValue(cache),
@@ -390,10 +406,33 @@ void main() {
       await finish(tester);
     });
 
-    testWidgets('desktop retains the composer and wakes by sending', (tester) async {
-      debugDesktop = true;
-      addTearDown(() => debugDesktop = false);
-      await showChat(tester, 'desktop-wake');
+    testWidgets('Windows wakes and syncs without sending the draft, including after a failed wake', (tester) async {
+      await showChat(tester, 'windows-wake', desktop: 'windows');
+      final composer = tester.widget<Composer>(find.byType(Composer));
+      composer.controller.text = 'unsent';
+      host.onOpen = (req, socket) => socket.send({
+        'id': req['id'],
+        'ok': false,
+        'error': {'code': 'too-many-sessions', 'message': 'cannot open'},
+      });
+      await tester.tap(find.text('唤醒并同步会话'));
+      await pumpFrames(tester);
+      expect(find.text('重试'), findsNothing);
+      host.onOpen = null;
+      await tester.tap(find.text('重新唤醒'));
+      await pumpFrames(tester);
+      final view = container.read(agentChatProvider);
+      expect(view.session?.key, host.key);
+      expect(view.items.whereType<AssistantChatItem>().single.text, 'finished offline');
+      expect(operations().where((op) => ['open', 'submit'].contains(op)), ['open', 'open']);
+      expect(tester.widget<Composer>(find.byType(Composer)).controller.text, 'unsent');
+      expect(find.text('唤醒并同步会话'), findsNothing);
+      expect(find.text('重新唤醒'), findsNothing);
+      await finish(tester);
+    });
+
+    testWidgets('other desktops retain the composer and wake by sending', (tester) async {
+      await showChat(tester, 'desktop-wake', desktop: 'linux');
       expect(find.byType(Composer), findsOneWidget);
       expect(find.text('唤醒并同步会话'), findsNothing);
       expect(await controller().send('continue'), isTrue);
@@ -402,9 +441,7 @@ void main() {
     });
 
     testWidgets('desktop can still preview and resume a history entry without a cache', (tester) async {
-      debugDesktop = true;
-      addTearDown(() => debugDesktop = false);
-      await showChat(tester, 'desktop-history', kept: false, restore: false);
+      await showChat(tester, 'desktop-history', kept: false, restore: false, desktop: 'windows');
       await controller().resume(summary);
       await pumpFrames(tester);
       expect(operations(), containsAllInOrder(['attach', 'preview', 'open']));

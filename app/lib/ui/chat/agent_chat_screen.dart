@@ -985,6 +985,8 @@ class _AgentChatScreenState extends ConsumerState<AgentChatScreen> with WidgetsB
     final l10n = context.l10n;
     final view = ref.watch(agentChatProvider);
     final mobileSaved = !isDesktop && view.saved != null;
+    final operatingSystem = ref.watch(operatingSystemProvider);
+    final windowsWake = isDesktop && operatingSystem == 'windows' && (view.asleep || view.waking);
     if (!isDesktop) {
       ref.listen(agentChatProvider.select((v) => v.saved != null), (_, saved) {
         if (!saved) return;
@@ -1259,7 +1261,7 @@ class _AgentChatScreenState extends ConsumerState<AgentChatScreen> with WidgetsB
                           child: ErrorBanner(
                             message: view.error!,
                             onDismiss: controller.dismissError,
-                            action: view.retryable && !mobileSaved
+                            action: view.retryable && !mobileSaved && !windowsWake
                                 ? (label: l10n.commonRetry, onPressed: () => unawaited(controller.retry()))
                                 : null,
                           ),
@@ -1307,7 +1309,7 @@ class _AgentChatScreenState extends ConsumerState<AgentChatScreen> with WidgetsB
                           onTap: _openProgress,
                           // The todo bar shows it, unless it is folded behind the strip.
                           todoProgress: ref.watch(dockFoldedProvider),
-                          operatingSystem: ref.watch(operatingSystemProvider),
+                          operatingSystem: operatingSystem,
                         ),
                         // The mode stays a tap away beside the strip, as DSH's 「完全权限」 does.
                         accessory: modeBesideStrip ? AgentModeStripChip(view: modes) : null,
@@ -1321,6 +1323,13 @@ class _AgentChatScreenState extends ConsumerState<AgentChatScreen> with WidgetsB
                   ),
                 ),
               ),
+              if (windowsWake)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Center(
+                    child: AgentWakeButton(view: view, onWake: controller.wake, onRetry: controller.retry),
+                  ),
+                ),
               if (mobileSaved)
                 AgentWakeButton(view: view, onWake: controller.wake, onRetry: controller.retry)
               else
