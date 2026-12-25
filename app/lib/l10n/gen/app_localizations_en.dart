@@ -8077,6 +8077,52 @@ class L10nEn extends L10n {
   }
 
   @override
+  String get codeEditorTitle => 'Code editor';
+
+  @override
+  String get codeEditorOpening => 'Opening editor…';
+
+  @override
+  String get codeEditorRelay => 'Connect to this host through the account relay.';
+
+  @override
+  String get codeEditorOffline => 'The host is unavailable. Reconnect and try again.';
+
+  @override
+  String get codeEditorInactive => 'Resume this Codex session first.';
+
+  @override
+  String get codeEditorUnsupported =>
+      'The editor is not enabled on this host. Update the host software or check its settings.';
+
+  @override
+  String get codeEditorRefused =>
+      'The host refused to open the editor. Check the session, workspace permissions and remote installation.';
+
+  @override
+  String get codeEditorVersion => 'Editor versions differ. Install matching versions on both devices.';
+
+  @override
+  String get codeEditorMissing => 'Editor components are missing. Reinstall the full offline package.';
+
+  @override
+  String get codeEditorRuntime => 'WebView2 Runtime was not found. Repair it using the offline installer.';
+
+  @override
+  String get codeEditorWindow => 'Could not create the editor window. Check WebView2 Runtime.';
+
+  @override
+  String get codeEditorFailed => 'Could not open the code editor. Try again later.';
+
+  @override
+  String get codeEditorConfirmClose =>
+      'Closing the editor may discard unsaved changes. Select OK to close or Cancel to return to the editor.';
+
+  @override
+  String get codeEditorDisconnected =>
+      'The connection was lost or access was revoked. Copy your unsaved work, then reopen the editor manually when access is restored.';
+
+  @override
   String get commonCancel => 'Cancel';
 
   @override

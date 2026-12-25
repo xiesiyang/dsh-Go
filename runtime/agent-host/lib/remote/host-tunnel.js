@@ -159,6 +159,7 @@ export class HostTunnel extends EventEmitter {
   #hub;
   #gateway;
   #dsh;
+  #bindEditor;
   #version;
   #rtcFactory;
   #env;
@@ -185,7 +186,7 @@ export class HostTunnel extends EventEmitter {
   lastError = null;
 
   constructor({
-    api, deviceId, key, getAccessToken, hub, gateway, dsh, version,
+    api, deviceId, key, getAccessToken, hub, gateway, dsh, version, bindEditor,
     rtcFactory, env = process.env, backoff = {}, helloTimeoutMs = 15_000, logger,
   }) {
     super();
@@ -196,6 +197,7 @@ export class HostTunnel extends EventEmitter {
     this.#hub = hub;
     this.#gateway = gateway;
     this.#dsh = dsh;
+    this.#bindEditor = bindEditor;
     this.#version = remoteClientVersion(version);
     this.#rtcFactory = rtcFactory;
     this.#env = env;
@@ -897,6 +899,20 @@ export class HostTunnel extends EventEmitter {
         throw new ProtocolError('Peer static key mismatch.', 'PEER_IDENTITY_MISMATCH');
       }
       const reply = conn.noise.writeHandshake(Buffer.alloc(0));
+      // The embedder must authorize this exact peer, not just the account.
+      if (this.#bindEditor && conn.selectedTransport === 'relay' && !conn.viaRtc) {
+        conn.editor = this.#bindEditor({
+          clientDeviceId: conn.clientDeviceId, identityKey: toBase64Url(conn.expectedClientKey),
+          connectionId: conn.connectionId, signal: conn.abort.signal,
+          onEditorRevoked: () => { conn.editorRevoked = true; },
+          onEditorClosed: instanceId => {
+            // Even an idle window without an outstanding read must drop its local listener.
+            if (!conn.closed) void this.#sendRemote(conn, createRemoteMessage('event', {
+              event: 'dshgo.editor.closed', data: { instanceId },
+            })).catch(() => {}); // sendChain closes the failed connection.
+          },
+        });
+      }
       conn.secureReady = true;
       this.#sendControl('secure.handshake', {
         connectionId: conn.connectionId,
@@ -997,6 +1013,7 @@ export class HostTunnel extends EventEmitter {
           'harness.remote.v3',
           'agent.backends.v1',
           'dsh.go.agents.v1',
+          ...(conn.editor && !conn.editorRevoked ? ['dshgo.editor.v1'] : []),
           hasDsh ? 'harness.terminal.v1' : 'dshgo.agents-only.v1',
         ],
         harnessVersion: dshVersion,
@@ -1004,6 +1021,16 @@ export class HostTunnel extends EventEmitter {
         hasDsh,
       });
       return;
+    }
+
+    if (method === 'dshgo.editor.call' && conn.editor) {
+      let result;
+      try { result = await conn.editor(params); }
+      catch (error) {
+        if (error?.code === 'EDITOR_VERSION_MISMATCH') return reject(error.code, 'Incompatible editor build.');
+        return reject('EDITOR_REFUSED', 'Editor operation refused.');
+      }
+      return respond(result);
     }
 
     if (method === 'remote.secure.negotiate') {

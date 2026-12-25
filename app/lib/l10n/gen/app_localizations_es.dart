@@ -8178,6 +8178,54 @@ class L10nEs extends L10n {
   }
 
   @override
+  String get codeEditorTitle => 'Editor de código';
+
+  @override
+  String get codeEditorOpening => 'Abriendo el editor…';
+
+  @override
+  String get codeEditorRelay => 'Conéctate a este host a través del relé de tu cuenta.';
+
+  @override
+  String get codeEditorOffline => 'El host no está disponible. Vuelve a conectarte e inténtalo de nuevo.';
+
+  @override
+  String get codeEditorInactive => 'Primero reanuda esta sesión de Codex.';
+
+  @override
+  String get codeEditorUnsupported =>
+      'El editor no está habilitado en este host. Actualiza el software del host o revisa su configuración.';
+
+  @override
+  String get codeEditorRefused =>
+      'El host ha rechazado la apertura del editor. Revisa la sesión, los permisos del espacio de trabajo y la instalación remota.';
+
+  @override
+  String get codeEditorVersion => 'Las versiones del editor no coinciden. Instala la misma versión en ambos equipos.';
+
+  @override
+  String get codeEditorMissing => 'Faltan componentes del editor. Reinstala el paquete completo sin conexión.';
+
+  @override
+  String get codeEditorRuntime =>
+      'No se encontró el entorno de ejecución de WebView2. Repáralo con el instalador sin conexión.';
+
+  @override
+  String get codeEditorWindow =>
+      'No se pudo crear la ventana del editor. Comprueba el entorno de ejecución de WebView2.';
+
+  @override
+  String get codeEditorFailed => 'No se pudo abrir el editor de código. Vuelve a intentarlo más tarde.';
+
+  @override
+  String get codeEditorConfirmClose =>
+      'Al cerrar el editor podrías perder los cambios sin guardar. Selecciona Aceptar para cerrar o Cancelar para volver al editor.';
+
+  @override
+  String get codeEditorDisconnected =>
+      'Se perdió la conexión o se revocó el acceso. Copia el contenido sin guardar y vuelve a abrir el editor manualmente cuando recuperes el acceso.';
+
+  @override
   String get commonCancel => 'Cancelar';
 
   @override

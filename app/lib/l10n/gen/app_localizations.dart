@@ -14077,6 +14077,90 @@ abstract class L10n {
   /// **'网页「{title}」运行出错：\n{errors}\n请修复后重新给出完整的 HTML。'**
   String chatHtmlFixMessage(String title, String errors);
 
+  /// No description provided for @codeEditorTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'代码编辑器'**
+  String get codeEditorTitle;
+
+  /// No description provided for @codeEditorOpening.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在打开编辑器…'**
+  String get codeEditorOpening;
+
+  /// No description provided for @codeEditorRelay.
+  ///
+  /// In zh, this message translates to:
+  /// **'请通过账号中继连接此主机。'**
+  String get codeEditorRelay;
+
+  /// No description provided for @codeEditorOffline.
+  ///
+  /// In zh, this message translates to:
+  /// **'主机连接不可用，请重新连接后再试。'**
+  String get codeEditorOffline;
+
+  /// No description provided for @codeEditorInactive.
+  ///
+  /// In zh, this message translates to:
+  /// **'请先恢复此 Codex 会话。'**
+  String get codeEditorInactive;
+
+  /// No description provided for @codeEditorUnsupported.
+  ///
+  /// In zh, this message translates to:
+  /// **'主机未启用代码编辑器，请更新主机程序或检查配置。'**
+  String get codeEditorUnsupported;
+
+  /// No description provided for @codeEditorRefused.
+  ///
+  /// In zh, this message translates to:
+  /// **'主机拒绝打开编辑器，请检查会话、工作区授权和远端安装。'**
+  String get codeEditorRefused;
+
+  /// No description provided for @codeEditorVersion.
+  ///
+  /// In zh, this message translates to:
+  /// **'编辑器版本不匹配，请在两端安装配套版本。'**
+  String get codeEditorVersion;
+
+  /// No description provided for @codeEditorMissing.
+  ///
+  /// In zh, this message translates to:
+  /// **'编辑器组件缺失，请重新安装完整离线包。'**
+  String get codeEditorMissing;
+
+  /// No description provided for @codeEditorRuntime.
+  ///
+  /// In zh, this message translates to:
+  /// **'未找到 WebView2 运行时，请使用离线安装包修复。'**
+  String get codeEditorRuntime;
+
+  /// No description provided for @codeEditorWindow.
+  ///
+  /// In zh, this message translates to:
+  /// **'无法创建编辑器窗口，请检查 WebView2 运行时。'**
+  String get codeEditorWindow;
+
+  /// No description provided for @codeEditorFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'无法打开代码编辑器，请稍后重试。'**
+  String get codeEditorFailed;
+
+  /// No description provided for @codeEditorConfirmClose.
+  ///
+  /// In zh, this message translates to:
+  /// **'关闭编辑器可能会丢失未保存的更改。选择“确定”关闭，或选择“取消”返回编辑器。'**
+  String get codeEditorConfirmClose;
+
+  /// No description provided for @codeEditorDisconnected.
+  ///
+  /// In zh, this message translates to:
+  /// **'连接已断开或授权已撤销。请先复制未保存的内容，待恢复访问后手动重新打开编辑器。'**
+  String get codeEditorDisconnected;
+
   /// No description provided for @commonCancel.
   ///
   /// In zh, this message translates to:

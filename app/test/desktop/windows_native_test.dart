@@ -480,6 +480,24 @@ void main() {
       expect(exitCodes, [0]);
     });
 
+    test('cancelling editor close leaves the tray and main window usable for a later quit', () async {
+      await DesktopWindow.instance.debugInitTray();
+      final window = DesktopWindow.instance;
+      var checks = 0;
+      window.confirmEditorExit = () async => ++checks > 1;
+      window.close();
+      await pumpEventQueue();
+      expect(checks, 0);
+      wmCalls.clear();
+      await window.quit();
+      expect(exitCodes, isEmpty);
+      expect(wmCalls.where((c) => c.method == 'hide' || c.method == 'destroy'), isEmpty);
+      expect(window.isTrayReady, isTrue);
+      await window.quit();
+      expect(checks, 2);
+      expect(exitCodes, [0]);
+    });
+
     test('failing or hanging onBeforeQuit still destroys the window and exits', () async {
       await DesktopWindow.instance.debugInitTray();
       DesktopWindow.instance.onBeforeQuit = () async => throw StateError('boom');

@@ -7725,6 +7725,48 @@ class L10nKo extends L10n {
   }
 
   @override
+  String get codeEditorTitle => '코드 편집기';
+
+  @override
+  String get codeEditorOpening => '편집기를 여는 중…';
+
+  @override
+  String get codeEditorRelay => '계정 릴레이를 통해 이 호스트에 연결하세요.';
+
+  @override
+  String get codeEditorOffline => '호스트를 사용할 수 없습니다. 다시 연결한 후 시도하세요.';
+
+  @override
+  String get codeEditorInactive => '먼저 이 Codex 세션을 재개하세요.';
+
+  @override
+  String get codeEditorUnsupported => '이 호스트에서 편집기가 활성화되지 않았습니다. 호스트 소프트웨어를 업데이트하거나 설정을 확인하세요.';
+
+  @override
+  String get codeEditorRefused => '호스트가 편집기 열기를 거부했습니다. 세션, 작업 영역 권한 및 원격 설치 상태를 확인하세요.';
+
+  @override
+  String get codeEditorVersion => '편집기 버전이 일치하지 않습니다. 두 기기에 같은 버전을 설치하세요.';
+
+  @override
+  String get codeEditorMissing => '편집기 구성 요소가 누락되었습니다. 전체 오프라인 패키지를 다시 설치하세요.';
+
+  @override
+  String get codeEditorRuntime => 'WebView2 런타임을 찾을 수 없습니다. 오프라인 설치 프로그램으로 복구하세요.';
+
+  @override
+  String get codeEditorWindow => '편집기 창을 만들 수 없습니다. WebView2 런타임을 확인하세요.';
+
+  @override
+  String get codeEditorFailed => '코드 편집기를 열 수 없습니다. 나중에 다시 시도하세요.';
+
+  @override
+  String get codeEditorConfirmClose => '편집기를 닫으면 저장하지 않은 변경 사항이 사라질 수 있습니다. 닫으려면 확인을, 편집기로 돌아가려면 취소를 선택하세요.';
+
+  @override
+  String get codeEditorDisconnected => '연결이 끊겼거나 액세스 권한이 취소되었습니다. 저장하지 않은 내용을 복사한 후 액세스가 복구되면 편집기를 직접 다시 여세요.';
+
+  @override
   String get commonCancel => '취소';
 
   @override

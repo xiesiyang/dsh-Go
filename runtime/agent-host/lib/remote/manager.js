@@ -62,6 +62,7 @@ export class RemoteManager extends EventEmitter {
   #hub;
   #gateway;
   #dsh;
+  #bindEditor;
   #version;
   #env;
   #rtcFactory;
@@ -89,13 +90,14 @@ export class RemoteManager extends EventEmitter {
   #closed = false;
 
   constructor({
-    dataRoot, hub, gateway, dsh, version = '0.1.0', env = process.env, rtcFactory,
+    dataRoot, hub, gateway, dsh, bindEditor, version = '0.1.0', env = process.env, rtcFactory,
     fetchImpl = globalThis.fetch, oauthPollMs = 2000, pairingPollMs = 2500, logger,
   }) {
     super();
     this.#hub = hub;
     this.#gateway = gateway;
     this.#dsh = dsh;
+    this.#bindEditor = bindEditor;
     this.#version = remoteClientVersion(version);
     this.#env = env;
     this.#rtcFactory = rtcFactory;
@@ -345,6 +347,7 @@ export class RemoteManager extends EventEmitter {
       hub: this.#hub,
       gateway: this.#gateway,
       dsh: this.#dsh,
+      bindEditor: this.#bindEditor,
       version: this.#version,
       rtcFactory: this.#rtcFactory,
       env: this.#env,

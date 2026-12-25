@@ -170,6 +170,7 @@ class DesktopWindow with WindowListener, TrayListener, WidgetsBindingObserver im
 
   /// Runs once right before the window is destroyed and the process exits (not when hiding to the tray).
   Future<void> Function()? onBeforeQuit;
+  Future<bool> Function()? confirmEditorExit;
 
   @visibleForTesting
   bool get isTrayReady => _trayReady;
@@ -500,6 +501,11 @@ class DesktopWindow with WindowListener, TrayListener, WidgetsBindingObserver im
   Future<void> quit() async {
     if (_quitting) return;
     _quitting = true;
+    final confirm = confirmEditorExit;
+    if (confirm != null && !await confirm()) {
+      _quitting = false;
+      return;
+    }
     try {
       await _saveNow();
     } on Object {
@@ -789,6 +795,7 @@ class DesktopWindow with WindowListener, TrayListener, WidgetsBindingObserver im
     autoStart.value = false;
     isMaximized.value = false;
     onBeforeQuit = null;
+    confirmEditorExit = null;
     debugUseNativeWindowsTray = null;
     debugIsWindows = null;
     debugIsLinux = null;

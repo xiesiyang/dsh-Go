@@ -8527,6 +8527,52 @@ class L10nRu extends L10n {
   }
 
   @override
+  String get codeEditorTitle => 'Редактор кода';
+
+  @override
+  String get codeEditorOpening => 'Открытие редактора…';
+
+  @override
+  String get codeEditorRelay => 'Подключитесь к этому хосту через ретранслятор учётной записи.';
+
+  @override
+  String get codeEditorOffline => 'Хост недоступен. Подключитесь заново и повторите попытку.';
+
+  @override
+  String get codeEditorInactive => 'Сначала возобновите этот сеанс Codex.';
+
+  @override
+  String get codeEditorUnsupported => 'На этом хосте редактор не включён. Обновите ПО хоста или проверьте настройки.';
+
+  @override
+  String get codeEditorRefused =>
+      'Хост отклонил запрос на открытие редактора. Проверьте сеанс, права доступа к рабочей области и установку на хосте.';
+
+  @override
+  String get codeEditorVersion => 'Версии редактора не совпадают. Установите одинаковые версии на обоих устройствах.';
+
+  @override
+  String get codeEditorMissing => 'Отсутствуют компоненты редактора. Переустановите полный автономный пакет.';
+
+  @override
+  String get codeEditorRuntime =>
+      'Среда выполнения WebView2 не найдена. Восстановите её с помощью автономного установщика.';
+
+  @override
+  String get codeEditorWindow => 'Не удалось создать окно редактора. Проверьте среду выполнения WebView2.';
+
+  @override
+  String get codeEditorFailed => 'Не удалось открыть редактор кода. Повторите попытку позже.';
+
+  @override
+  String get codeEditorConfirmClose =>
+      'При закрытии редактора несохранённые изменения могут быть потеряны. Нажмите «ОК», чтобы закрыть окно, или «Отмена», чтобы вернуться в редактор.';
+
+  @override
+  String get codeEditorDisconnected =>
+      'Соединение прервано или доступ отозван. Скопируйте несохранённый текст и снова откройте редактор вручную после восстановления доступа.';
+
+  @override
   String get commonCancel => 'Отмена';
 
   @override

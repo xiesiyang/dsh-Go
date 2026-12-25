@@ -8,6 +8,7 @@
 #include <utility>
 #include <vector>
 
+#include "editor_windows.h"
 #include "firewall_elevation.h"
 #include "flutter/generated_plugin_registrant.h"
 #include "utils.h"
@@ -117,6 +118,7 @@ bool FlutterWindow::OnCreate() {
   alive_->store(true, std::memory_order_release);
   RegisterPlugins(flutter_controller_->engine());
   RegisterWindowsChannel();
+  editors_ = std::make_unique<EditorWindows>(flutter_controller_->engine()->messenger());
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
   RegisterDropTarget();
 
@@ -160,6 +162,7 @@ void FlutterWindow::CleanupBeforeEngineTeardown() {
     drop_target_ = nullptr;
   }
   tray_.Destroy();
+  editors_.reset();
   pending_firewall_result_.reset();
   if (windows_channel_) {
     windows_channel_->SetMethodCallHandler(nullptr);

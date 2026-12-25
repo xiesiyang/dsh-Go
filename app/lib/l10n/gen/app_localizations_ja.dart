@@ -7707,6 +7707,48 @@ class L10nJa extends L10n {
   }
 
   @override
+  String get codeEditorTitle => 'コードエディター';
+
+  @override
+  String get codeEditorOpening => 'エディターを開いています…';
+
+  @override
+  String get codeEditorRelay => 'アカウントのリレー経由でこのホストに接続してください。';
+
+  @override
+  String get codeEditorOffline => 'ホストに接続できません。再接続してからお試しください。';
+
+  @override
+  String get codeEditorInactive => 'まずこの Codex セッションを再開してください。';
+
+  @override
+  String get codeEditorUnsupported => 'このホストではエディターが有効になっていません。ホストのソフトウェアを更新するか、設定を確認してください。';
+
+  @override
+  String get codeEditorRefused => 'ホストがエディターの起動を拒否しました。セッション、ワークスペースの権限、リモート側のインストール状況を確認してください。';
+
+  @override
+  String get codeEditorVersion => 'エディターのバージョンが一致しません。両方の端末に同じバージョンをインストールしてください。';
+
+  @override
+  String get codeEditorMissing => 'エディターの構成要素が不足しています。完全版のオフラインパッケージを再インストールしてください。';
+
+  @override
+  String get codeEditorRuntime => 'WebView2 ランタイムが見つかりません。オフラインインストーラーで修復してください。';
+
+  @override
+  String get codeEditorWindow => 'エディターのウィンドウを作成できません。WebView2 ランタイムを確認してください。';
+
+  @override
+  String get codeEditorFailed => 'コードエディターを開けません。しばらくしてからお試しください。';
+
+  @override
+  String get codeEditorConfirmClose => 'エディターを閉じると、未保存の変更が失われる可能性があります。閉じるには「OK」、エディターに戻るには「キャンセル」を選択してください。';
+
+  @override
+  String get codeEditorDisconnected => '接続が切れたか、アクセス権が取り消されました。未保存の内容をコピーし、アクセスが復旧したら手動でエディターを開き直してください。';
+
+  @override
   String get commonCancel => 'キャンセル';
 
   @override

@@ -15,6 +15,8 @@
 #include "windows_drop.h"
 #include "windows_tray.h"
 
+class EditorWindows;
+
 // A window that hosts a Flutter view plus Windows-native desktop channels
 // (firewall elevation, system tray, and ANGLE render-mode controls).
 class FlutterWindow : public Win32Window {
@@ -85,6 +87,7 @@ class FlutterWindow : public Win32Window {
   // Native `dsh/desktop` channel (firewall, tray, render mode, clipboard, drop).
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>>
       windows_channel_;
+  std::unique_ptr<EditorWindows> editors_;
   WindowsTray tray_;
   WindowsDropTarget* drop_target_ = nullptr;
   std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>>

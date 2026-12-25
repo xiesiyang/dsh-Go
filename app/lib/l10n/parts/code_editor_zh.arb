@@ -1,0 +1,16 @@
+{
+  "codeEditorTitle": "代码编辑器",
+  "codeEditorOpening": "正在打开编辑器…",
+  "codeEditorRelay": "请通过账号中继连接此主机。",
+  "codeEditorOffline": "主机连接不可用，请重新连接后再试。",
+  "codeEditorInactive": "请先恢复此 Codex 会话。",
+  "codeEditorUnsupported": "主机未启用代码编辑器，请更新主机程序或检查配置。",
+  "codeEditorRefused": "主机拒绝打开编辑器，请检查会话、工作区授权和远端安装。",
+  "codeEditorVersion": "编辑器版本不匹配，请在两端安装配套版本。",
+  "codeEditorMissing": "编辑器组件缺失，请重新安装完整离线包。",
+  "codeEditorRuntime": "未找到 WebView2 运行时，请使用离线安装包修复。",
+  "codeEditorWindow": "无法创建编辑器窗口，请检查 WebView2 运行时。",
+  "codeEditorFailed": "无法打开代码编辑器，请稍后重试。",
+  "codeEditorConfirmClose": "关闭编辑器可能会丢失未保存的更改。选择“确定”关闭，或选择“取消”返回编辑器。",
+  "codeEditorDisconnected": "连接已断开或授权已撤销。请先复制未保存的内容，待恢复访问后手动重新打开编辑器。"
+}

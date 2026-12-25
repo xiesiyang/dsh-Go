@@ -7696,6 +7696,48 @@ class L10nZh extends L10n {
   }
 
   @override
+  String get codeEditorTitle => '代码编辑器';
+
+  @override
+  String get codeEditorOpening => '正在打开编辑器…';
+
+  @override
+  String get codeEditorRelay => '请通过账号中继连接此主机。';
+
+  @override
+  String get codeEditorOffline => '主机连接不可用，请重新连接后再试。';
+
+  @override
+  String get codeEditorInactive => '请先恢复此 Codex 会话。';
+
+  @override
+  String get codeEditorUnsupported => '主机未启用代码编辑器，请更新主机程序或检查配置。';
+
+  @override
+  String get codeEditorRefused => '主机拒绝打开编辑器，请检查会话、工作区授权和远端安装。';
+
+  @override
+  String get codeEditorVersion => '编辑器版本不匹配，请在两端安装配套版本。';
+
+  @override
+  String get codeEditorMissing => '编辑器组件缺失，请重新安装完整离线包。';
+
+  @override
+  String get codeEditorRuntime => '未找到 WebView2 运行时，请使用离线安装包修复。';
+
+  @override
+  String get codeEditorWindow => '无法创建编辑器窗口，请检查 WebView2 运行时。';
+
+  @override
+  String get codeEditorFailed => '无法打开代码编辑器，请稍后重试。';
+
+  @override
+  String get codeEditorConfirmClose => '关闭编辑器可能会丢失未保存的更改。选择“确定”关闭，或选择“取消”返回编辑器。';
+
+  @override
+  String get codeEditorDisconnected => '连接已断开或授权已撤销。请先复制未保存的内容，待恢复访问后手动重新打开编辑器。';
+
+  @override
   String get commonCancel => '取消';
 
   @override

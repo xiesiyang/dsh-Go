@@ -7,6 +7,8 @@ project(runner LANGUAGES CXX)
 #
 # Any new source files that you add to the application should be added here.
 add_executable(${BINARY_NAME} WIN32
+  "editor_windows.cpp"
+  "editor_webview.cpp"
   "firewall_elevation.cpp"
   "flutter_window.cpp"
   "main.cpp"
@@ -41,6 +43,10 @@ target_compile_definitions(${BINARY_NAME} PRIVATE "NOMINMAX")
 target_link_libraries(${BINARY_NAME} PRIVATE flutter flutter_wrapper_app)
 target_link_libraries(${BINARY_NAME} PRIVATE "advapi32.lib" "dwmapi.lib" "ole32.lib" "shell32.lib" "windowscodecs.lib")
 target_include_directories(${BINARY_NAME} PRIVATE "${CMAKE_SOURCE_DIR}")
+
+# Only the loader is linked. A fixed runtime beside the exe or a locally
+# installed runtime is required; the application never bootstraps one.
+include("${CMAKE_CURRENT_SOURCE_DIR}/webview2.cmake")
 
 # Run the Flutter tool portions of the build. This must not be removed.
 add_dependencies(${BINARY_NAME} flutter_assemble)
