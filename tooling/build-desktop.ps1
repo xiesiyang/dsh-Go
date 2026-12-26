@@ -6,6 +6,7 @@
 # Each build passes --build-name, --build-number, and --dart-define=DSH_APP_VERSION=<name>+<code> (UTC+8 build minute
 # from the same sequence as tooling/build_number.py unless -BuildNumber or a non-placeholder pubspec +N is set) so
 # AppInfo.version matches the build and LocalHost upgrades ~/.dsh-go/host automatically.
+# The repository's prebuilt vscode-web/ snapshot is copied by app/windows/CMakeLists.txt.
 # Both outputs package the release folder plus data/node/node.exe (Node 22 LTS, win-x64, the host's runtime).
 param(
   [string]$Out = (Join-Path $PSScriptRoot '../dist'),
@@ -27,6 +28,10 @@ $NodeZipSha256 = '4263b6f719b291ceec663d4416100e745429f3981e76eb97d362409e635e33
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $app = Join-Path $repo 'app'
 $release = Join-Path $app 'build/windows/x64/runner/Release'
+$editorWeb = if ($env:DSH_EDITOR_WEB) { $env:DSH_EDITOR_WEB } else { Join-Path $repo 'vscode-web' }
+if (-not (Test-Path -LiteralPath (Join-Path $editorWeb 'out') -PathType Container)) {
+  throw "missing Code - OSS Web assets: $editorWeb"
+}
 
 $pubspecMatch = Select-String -Path (Join-Path $app 'pubspec.yaml') -Pattern '^version:\s*([^\s+]+)(?:\+(\d+))?' | Select-Object -First 1
 if (-not $pubspecMatch) { throw 'version not found in app/pubspec.yaml' }

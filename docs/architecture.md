@@ -80,6 +80,7 @@ flowchart TB
 | `app/ios/` | iOS Swift 宿主（SPM）、同进程 NodeMobile、PhoneRunner、WidgetKit | `app/ios/Runner/AppDelegate.swift`、`app/ios/Runner/DshPlugin.swift`、`app/ios/Runner/EngineChannel.swift` |
 | `app/ohos/` | 鸿蒙 ArkTS 宿主工程、C++ N-API 宿主与桌面卡片（Android 不读） | `app/ohos/entry/src/main/ets/entryability/EntryAbility.ets`、`app/ohos/entry/src/main/cpp/` |
 | `app/windows/` | Windows（x64）桌面端 Win32 原生宿主（托盘、防火墙提权、剪贴板附件、文件拖拽、安装器桥） | `app/windows/runner/main.cpp`、`app/windows/runner/windows_installer.cpp` |
+| `vscode-web/` | 随 Windows 桌面包发布的预构建 Code - OSS Web 静态资源（不含 `node_modules/`） | `vscode-web/out/`、`vscode-web/extensions/`、`vscode-web/manifest.json` |
 | `app/macos/` | macOS（13+）桌面端 AppKit 原生宿主（红绿灯位置、菜单栏、剪贴板附件、文件拖拽、登录项、提示音、WKWebView 补齐、换新版本） | `app/macos/Runner/MainFlutterWindow.swift`、`app/macos/Runner/DesktopChannel.swift` |
 | `app/linux/` | Linux（x64）桌面端 GTK3 原生宿主（窗口尺寸与主题底色、圆角图标、`--minimized` 静默启动、原生资产与插件打包） | `app/linux/CMakeLists.txt`、`app/linux/runner/my_application.cc` |
 | `packages/dsh_client/` | 纯 Dart DSH Web API 客户端（连接/RPC/mux/事件/各域 API/Transcript） | `packages/dsh_client/lib/dsh_client.dart` |
@@ -102,7 +103,7 @@ flowchart TB
 | `infra/forum/` | Discourse 社区部署配置与主题 | `infra/forum/containers/app.yml` |
 | `tooling/` | 跨端打包、热重载、发布、三端门禁、鲸屿 3D 构建、文档检查与手机评测工具 | `tooling/build-apk.sh`、`tooling/build-desktop.ps1`、`tooling/build-desktop-linux.sh`、`tooling/dev-run.sh`、`tooling/ios/`、`tooling/ohos/`、`tooling/whale-island/` |
 | `docs/` | 架构地图（本文）、设计规范、用户指南、插件/宠物/Live2D 指南、发版说明 | `docs/architecture.md`、`docs/release.md`（详见 §5） |
-| `.github/workflows/` | 通用 CI、三端与桌面构建、发布与门禁工作流 | `.github/workflows/ci.yml`、`.github/workflows/desktop-linux.yml`、`.github/workflows/desktop-macos.yml`、`.github/workflows/pr-gate.yml` |
+| `.github/workflows/` | 通用 CI、三端与桌面构建、发布与门禁工作流 | `.github/workflows/ci.yml`、`.github/workflows/desktop-linux.yml`、`.github/workflows/desktop-macos.yml`、`.github/workflows/windows-desktop.yml`、`.github/workflows/pr-gate.yml` |
 | `.agents/skills/` | 内部流程技能（`pr` / `review` / `audit` / `bug` / `vuln-check` / `flutter-motion`） | `.agents/skills/review/SKILL.md` |
 
 ## 2. 六条核心数据流与事实源

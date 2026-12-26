@@ -24,7 +24,7 @@ windows_path() {
   fi
 }
 
-flutter=${FLUTTER_BIN:-${DSH_FLUTTER:-/mnt/d/Tools/flutter-3.47.7/flutter/bin/flutter.bat}}
+flutter=${FLUTTER_BIN:-${DSH_FLUTTER:-/mnt/d/mydshgoworld/flutter/bin/flutter.bat}}
 args=(-NoProfile -ExecutionPolicy Bypass -File "$(windows_path "$SCRIPT")")
 
 while (($#)); do
