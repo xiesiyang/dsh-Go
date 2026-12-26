@@ -26,9 +26,11 @@ export function managerCommand(name, { env = process.env } = {}) {
   const outside = ['--prefix', join(homedir(), '.local')];
   if (bundled && !inApp) return { name, file: process.execPath, args: [bundled] };
   const rawPath = env[pathKeyOf(env)] ?? '';
+  const noProbe = String(env.DSH_GO_NO_HOST_ENV_PROBE ?? '').trim().toLowerCase();
+  const probeFallbackDirs = !['1', 'true', 'yes', 'on'].includes(noProbe);
   const pathDirs = splitPathEnv(rawPath);
   const home = homedir();
-  const fallbackDirs = rawPath === '' ? [] : (process.platform === 'win32'
+  const fallbackDirs = rawPath === '' || !probeFallbackDirs ? [] : (process.platform === 'win32'
     ? [
       env.APPDATA && join(env.APPDATA, 'npm'),
       env.PNPM_HOME,
