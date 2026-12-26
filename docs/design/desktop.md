@@ -12,6 +12,20 @@
 
 关掉窗口主机照跑；界面只是它的一个客户端，和手机一样。
 
+## 从 WSL 构建 Windows 版本
+
+Linux 版 Flutter 不直接生成 Windows 目标；但 WSL 可以像本仓库早期的设备脚本一样调用 Windows 侧工具链。`tooling/build-windows-from-wsl.sh` 只转换路径并启动 `powershell.exe`，实际执行仍是 Windows 版 `flutter.bat`、CMake、MSVC 和 Windows SDK，不会修改 WSL 互操作设置或自动下载工具。
+
+```bash
+tooling/build-windows-from-wsl.sh --dry-run
+tooling/build-windows-from-wsl.sh --no-installer
+tooling/build-windows-from-wsl.sh \
+  --flutter /mnt/d/Tools/flutter-3.47.7/flutter/bin/flutter.bat \
+  --out /mnt/d/mydshgoworld/dist
+```
+
+默认 Flutter 路径是 `/mnt/d/Tools/flutter-3.47.7/flutter/bin/flutter.bat`，也可用 `DSH_FLUTTER`、`FLUTTER_BIN` 或 `--flutter` 覆盖。Windows 侧仍需预先安装 Flutter 3.47.7、Visual Studio C++ 桌面工作负载、Windows SDK、WebView2 SDK/Runtime，并把 `vscode-web` 放在仓库父目录；脚本不把 Linux Flutter SDK 当作 Windows SDK 使用。
+
 ## 一种电脑，两种到法
 
 `HostKind.computer` 指一台有主机的电脑，`HostRef.computer(id)`。这台电脑的 id 是 `this`，配对过的电脑用它的公钥指纹。两者的区别只在怎样到达：
