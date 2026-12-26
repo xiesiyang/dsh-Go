@@ -159,7 +159,7 @@ bool EditorWebView::Configure() {
       FAILED(view_->get_Settings(&settings)) || FAILED(settings.As(&shortcuts)) ||
       FAILED(drops->put_AllowExternalDrop(FALSE)) ||
       FAILED(shortcuts->put_AreBrowserAcceleratorKeysEnabled(FALSE)) ||
-      FAILED(settings->put_AreDevToolsEnabled(FALSE)) ||
+      FAILED(settings->put_AreDevToolsEnabled(TRUE)) ||
       FAILED(settings->put_AreDefaultContextMenusEnabled(FALSE)) ||
       FAILED(settings->put_AreHostObjectsAllowed(FALSE)) ||
       FAILED(settings->put_IsStatusBarEnabled(FALSE))) return false;
@@ -263,6 +263,7 @@ LRESULT EditorWebView::MessageHandler(HWND hwnd, UINT message, WPARAM wparam,
       if (event == EditorEvent::Opened) {
         ::KillTimer(hwnd, kOpenTimer);
         ready_ = true;
+        view_->OpenDevToolsWindow();
         Focus();
       }
       if (ready_ && event == EditorEvent::Failed) return 0;

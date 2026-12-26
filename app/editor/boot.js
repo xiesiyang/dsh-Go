@@ -75,8 +75,10 @@ async function start() {
   document.getElementById('status').remove();
 }
 
-start().catch(() => {
+start().catch(error => {
+  console.error('[dsh-editor] boot failed', error);
   document.getElementById('status').textContent = navigator.language.startsWith('zh')
     ? '工作台启动失败。请检查离线安装和主机连接，然后重新打开。'
     : 'Could not start the editor. Check the offline installation and Host connection, then reopen.';
+  throw error;
 });
