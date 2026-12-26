@@ -59,6 +59,7 @@ async function start() {
     additionalBuiltinExtensions: [api.URI.parse(location.origin + '/guard')],
     configurationDefaults: {
       'workbench.startupEditor': 'none', 'workbench.tips.enabled': false,
+      'workbench.colorTheme': 'Visual Studio Dark',
       'telemetry.telemetryLevel': 'off', 'chat.disableAIFeatures': true,
       'extensions.autoCheckUpdates': false, 'extensions.autoUpdate': false,
       'remote.autoForwardPorts': false, 'terminal.integrated.gpuAcceleration': 'off',
