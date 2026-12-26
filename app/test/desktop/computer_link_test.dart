@@ -369,10 +369,16 @@ void main() {
   test('a host that stops answering is noticed and reconnected', () async {
     final l = link();
     await l.open();
+    var reconnecting = false;
+    final statusSub = l.statuses.listen((status) {
+      if (status.phase == HostLinkPhase.reconnecting) {
+        reconnecting = true;
+        host.hostAnswers = 200;
+      }
+    });
+    addTearDown(statusSub.cancel);
     host.hostAnswers = 500;
-    await _until(() => l.status.phase == HostLinkPhase.reconnecting);
-    host.hostAnswers = 200;
-    await _until(() => l.status.isConnected);
+    await _until(() => reconnecting && l.status.isConnected);
   });
 
   test('a kick while reconnecting skips the wait', () async {
