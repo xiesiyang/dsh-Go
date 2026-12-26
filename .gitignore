@@ -11,6 +11,9 @@ runtime/.work/
 runtime/.build-*.log
 # Dart / Flutter tool state
 **/.dart_tool/
+**/.flutter-plugins
+**/.flutter-plugins-dependencies
+**/.flutter_tool_state
 app/build/
 # Gradle writes reports (problems-report.html) here even though Flutter moves the build dir
 app/android/build/
@@ -52,3 +55,17 @@ runtime/ohos/process/build/
 # NodeMobile, the runtime archive and addon sources: tooling/ios/prepare-engine.sh
 app/ios/Engine/
 tooling/.node-cache/
+
+# Node dependencies and local package-manager state
+**/node_modules/
+**/.npm/
+**/.yarn/
+
+# Windows/Visual Studio build state
+app/windows/flutter/ephemeral/
+app/windows/x64/
+app/windows/x86/
+app/windows/.vs/
+**/*.vcxproj.user
+**/*.suo
+**/*.user

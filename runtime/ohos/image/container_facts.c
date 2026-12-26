@@ -384,6 +384,9 @@ static DshImageScanStatus jpeg(Scan *s, const uint8_t *p, size_t n) {
         } else if (marker == 0xe2 && len >= 12 && memcmp(v, "ICC_PROFILE\0", 12) == 0) {
             s->meta = 1; /* No ICC interpretation or decompression. */
             if (len < 14 || !v[12] || !v[13] || v[12] > v[13]) extension(s);
+            else if (len > 14 && v[12] == 1 && v[13] == 1) {
+                s->f.icc_start = marker_at; s->f.icc_end = at;
+            }
         } else if (marker == 0xfe) {
             s->meta = 1;
         } else {
@@ -491,6 +494,7 @@ static DshImageScanStatus webp(Scan *s, const uint8_t *p, size_t n) {
         } else if (tag(t, "ICCP")) {
             if (!extended || !(flags & 0x20) || iccp || anim || im.alph || im.seen || !len) return BAD;
             iccp = 1; s->meta = 1;
+            s->f.icc_start = start; s->f.icc_end = at;
         } else if (tag(t, "EXIF")) {
             if (!extended || !(flags & 8) || ex) return BAD;
             ex = 1; exif(s, v, len);
@@ -671,4 +675,17 @@ DshImageScanStatus dsh_image_scan_container(const uint8_t *p, size_t n,
     else if (n >= 3 && memcmp(p, "GIF", 3) == 0) r = gif(&s, p, n);
     if (r == OK) *out = s.f;
     return r;
+}
+
+DshImageScanStatus dsh_image_strip_packed_icc(uint8_t *data, size_t *length,
+                                            DshImageContainerFacts *facts) {
+    memmove(data + facts->icc_start, data + facts->icc_end, *length - facts->icc_end);
+    *length -= facts->icc_end - facts->icc_start;
+    if (facts->format == DSH_IMAGE_WEBP) {
+        uint32_t riff_size = (uint32_t)(*length - 8);
+        data[20] &= ~0x20u;
+        for (unsigned index = 0; index < 4; ++index)
+            data[4 + index] = (uint8_t)(riff_size >> (8 * index));
+    }
+    return dsh_image_scan_container(data, *length, facts);
 }

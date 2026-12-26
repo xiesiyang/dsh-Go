@@ -72,6 +72,7 @@ import 'agent/agent_lane_page.dart';
 import 'agent/agent_mode_sheet.dart';
 import 'agent/agent_model_sheet.dart';
 import 'agent/agent_usage_sheet.dart';
+import 'agent/agent_wake_button.dart';
 import 'agent_chat_list.dart';
 import 'chat_chrome.dart';
 import 'chat_header.dart';
@@ -417,6 +418,7 @@ class _AgentChatScreenState extends ConsumerState<AgentChatScreen> with WidgetsB
   Future<void> _send([SendMode mode = SendMode.now]) async {
     _dismissSendToolbar();
     final view = ref.read(agentChatProvider);
+    if (!isDesktop && view.saved != null) return;
     if (_hasPluginMentions(view.backendId) && _mentions.pickHighlighted()) return;
     final typed = _input.text.trim();
     final drafts = _drafts;
@@ -473,6 +475,7 @@ class _AgentChatScreenState extends ConsumerState<AgentChatScreen> with WidgetsB
         stillCurrent: () =>
             mounted &&
             identical(_draftScope, scope) &&
+            (isDesktop || ref.read(agentChatProvider).saved == null) &&
             _draftKey == quoteKey &&
             _input.text.trim() == typed &&
             identical(_drafts, drafts) &&
@@ -981,6 +984,19 @@ class _AgentChatScreenState extends ConsumerState<AgentChatScreen> with WidgetsB
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final view = ref.watch(agentChatProvider);
+    final mobileSaved = !isDesktop && view.saved != null;
+    final operatingSystem = ref.watch(operatingSystemProvider);
+    final windowsWake = isDesktop && operatingSystem == 'windows' && (view.asleep || view.waking);
+    if (!isDesktop) {
+      ref.listen(agentChatProvider.select((v) => v.saved != null), (_, saved) {
+        if (!saved) return;
+        _focus.unfocus();
+        _mentions.dismiss();
+        if (_voice.active) unawaited(_voice.cancel());
+        _fullscreenDraft = false;
+        _sendToolbar = null;
+      });
+    }
     ref.listen(agentDraftProvider, (_, text) => _takeDraft(text));
     ref.listen(agentChatProvider.select((v) => (v.backendId, v.conversationKey, v.conversation)), _onConversation);
     ref.listen(agentChatProvider.select((v) => (v.backendId, v.sessionId)), (_, _) {
@@ -1034,8 +1050,7 @@ class _AgentChatScreenState extends ConsumerState<AgentChatScreen> with WidgetsB
         ? HeaderStatus(StatusTone.warn, l10n.chatReconnecting)
         : starting != null
         ? HeaderStatus(StatusTone.busy, starting)
-        // No process on the Host: the next message starts its agent again.
-        : view.session == null && view.saved != null
+        : view.asleep
         ? HeaderStatus(StatusTone.idle, l10n.agentAsleep)
         : view.stopping
         ? HeaderStatus(StatusTone.busy, l10n.commonStopping)
@@ -1082,13 +1097,14 @@ class _AgentChatScreenState extends ConsumerState<AgentChatScreen> with WidgetsB
     final hasPluginMentions = hasBridge && ref.watch(nativeComposerMentionsProvider(view.backendId)).isNotEmpty;
     if (hasBridge) ref.watch(nativeSlashCommandsProvider(view.backendId));
     final commands = _commandsOf(view);
-    final palette = _fullscreenDraft || !connected ? null : _palette(commands);
+    final palette = mobileSaved || _fullscreenDraft || !connected ? null : _palette(commands);
     final activity = _activityOf(view);
     final fraction = view.contextFraction;
     final quote = ref.watch(composerQuoteProvider.select((quotes) => quotes[_draftKey]));
     // Mirrors _send: pictures and a quote stay a message while a question waits.
     final answerInComposer = _composerQuestion(view) != null && _drafts.isEmpty && quote == null;
-    final toolbarOpen = _sendToolbar != null && connected && view.running && AppMotion.dynamicToolbar(context);
+    final toolbarOpen =
+        !mobileSaved && _sendToolbar != null && connected && view.running && AppMotion.dynamicToolbar(context);
     // Permission mode stays accessible above the composer (or beside the run strip)
     // even in default/auto mode so users can always inspect or switch it.
     final modes = ref.watch(agentChatControlsProvider).view;
@@ -1110,8 +1126,15 @@ class _AgentChatScreenState extends ConsumerState<AgentChatScreen> with WidgetsB
             edges: _edges,
             veiled: !empty,
             aside: typing,
-            body: awaited
-                ? _ConversationLoading(top: headerHeight, loading: view.loading)
+            body: mobileSaved && empty && view.asleep
+                ? Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Text(l10n.agentAsleepEmpty, textAlign: TextAlign.center),
+                    ),
+                  )
+                : awaited
+                ? _ConversationLoading(top: headerHeight, loading: view.loading && !mobileSaved)
                 : empty
                 ? Padding(
                     padding: EdgeInsets.only(top: headerHeight, bottom: ChatLayout.overlap),
@@ -1132,6 +1155,7 @@ class _AgentChatScreenState extends ConsumerState<AgentChatScreen> with WidgetsB
                         child: NotificationListener<ScrollNotification>(
                           onNotification: (n) => _onListScroll(n.depth, n.metrics),
                           child: AgentChatList(
+                            readOnly: mobileSaved,
                             items: view.items,
                             turns: view.turns,
                             running: view.running,
@@ -1189,7 +1213,7 @@ class _AgentChatScreenState extends ConsumerState<AgentChatScreen> with WidgetsB
             palette: ListenableBuilder(
               listenable: _mentions,
               builder: (context, _) {
-                final mention = connected && !_fullscreenDraft && hasPluginMentions && _mentions.isOpen;
+                final mention = !mobileSaved && connected && !_fullscreenDraft && hasPluginMentions && _mentions.isOpen;
                 final activePalette = mention ? null : palette;
                 return PopScope<Object?>(
                   canPop: !_fullscreenDraft && !mention && activePalette == null && !toolbarOpen,
@@ -1237,7 +1261,7 @@ class _AgentChatScreenState extends ConsumerState<AgentChatScreen> with WidgetsB
                           child: ErrorBanner(
                             message: view.error!,
                             onDismiss: controller.dismissError,
-                            action: view.retryable
+                            action: view.retryable && !mobileSaved && !windowsWake
                                 ? (label: l10n.commonRetry, onPressed: () => unawaited(controller.retry()))
                                 : null,
                           ),
@@ -1273,7 +1297,7 @@ class _AgentChatScreenState extends ConsumerState<AgentChatScreen> with WidgetsB
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      AgentQueuedSlot(view: view),
+                      if (!mobileSaved) AgentQueuedSlot(view: view),
                       AgentDocks(
                         view: view,
                         strip: ActivityStripRise(
@@ -1285,7 +1309,7 @@ class _AgentChatScreenState extends ConsumerState<AgentChatScreen> with WidgetsB
                           onTap: _openProgress,
                           // The todo bar shows it, unless it is folded behind the strip.
                           todoProgress: ref.watch(dockFoldedProvider),
-                          operatingSystem: ref.watch(operatingSystemProvider),
+                          operatingSystem: operatingSystem,
                         ),
                         // The mode stays a tap away beside the strip, as DSH's 「完全权限」 does.
                         accessory: modeBesideStrip ? AgentModeStripChip(view: modes) : null,
@@ -1293,99 +1317,114 @@ class _AgentChatScreenState extends ConsumerState<AgentChatScreen> with WidgetsB
                       _AgentNativeComposerBar(
                         sessionId: extSessionId,
                         backend: view.backendId,
-                        visible: !view.running && !awaited,
+                        visible: !mobileSaved && !view.running && !awaited,
                       ),
                     ],
                   ),
                 ),
               ),
-              PetCover(
-                active: toolbarOpen,
-                child: ExpandableToolbar(
-                  expanded: toolbarOpen,
-                  expandUpward: true,
-                  gap: 8,
-                  tapGroupId: _composerGroup,
-                  decoratePanel: false,
-                  deferEscapeToFocus: _focus,
-                  onDismiss: _dismissSendToolbar,
-                  panel: SendModeToolbar(onPick: _pickSendToolbarMode, modes: _sendModes(view), onDictate: _dictateMore),
-                  bar: Composer(
-                    key: ValueKey(_draftKey),
-                    fullscreen: _fullscreenDraft,
-                    onFullscreenChanged: _setDraftEditor,
-                    controller: _input,
-                    focusNode: _focus,
-                    groupId: _composerGroup,
-                    hardwareEnterSends: ref.watch(settingsProvider.select((s) => s.hardwareEnterSends)),
-                    // The send sound plays from _send, once the message has gone.
-                    sendSound: false,
-                    connected: connected,
-                    running: view.running,
-                    stopping: view.stopping,
-                    busy: view.opening || view.pending != null,
-                    // The tool row and the strip already say an approval waits:
-                    // the hint stays the plain one.
-                    waiting: approval != null || question != null,
-                    modeLabel: question == null
-                        ? null
-                        : answerInComposer
-                        ? l10n.chatAnswerMode
-                        : view.queuesWhileRunning
-                        ? l10n.chatMessageMode
-                        : null,
-                    waitHint: approval != null
-                        ? null
-                        : answerInComposer
-                        ? l10n.chatAnswerHint
-                        : question != null
-                        ? l10n.commonWaitingAnswer
-                        : null,
-                    runningHint: switch (_busyMode(view)) {
-                      SendMode.steer => null,
-                      SendMode.interrupt => l10n.agentRunningHintInterrupt,
-                      _ when view.queuesWhileRunning => l10n.agentRunningHintQueue,
-                      _ => isDesktop ? l10n.desktopAgentRunningHintBusy : l10n.agentRunningHintBusy,
-                    },
-                    placeholder: l10n.agentBackendPlaceholder(label),
-                    // The page's context: Scaffold drops the keyboard inset below.
-                    maxLines: Composer.linesFor(context),
-                    onSend: () => unawaited(_send()),
-                    onSendOptions: _sendOptions,
-                    onStop: () => unawaited(controller.stop()),
-                    voice: _voice,
-                    onKeyEvent: _composerKey,
-                    onContentInserted: connected ? _pasteContent : null,
-                    onDesktopPaste: isDesktop && connected ? _pasteDesktop : null,
-                    hasDesktopClipboardAttachment:
-                        isDesktop && connected ? () => ref.read(desktopClipboardProvider).hasAttachment() : null,
-                    hasAttachments: _drafts.isNotEmpty,
-                    leading: TextFieldTapRegion(
-                      groupId: _composerGroup,
-                      child: AttachButton(
-                        onPressed: connected ? _attach : null,
-                        onExpand: view.opening ? null : () => _setDraftEditor(true),
-                        contextFraction: fraction,
-                      ),
+              if (windowsWake)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Center(
+                    child: AgentWakeButton(view: view, onWake: controller.wake, onRetry: controller.retry),
+                  ),
+                ),
+              if (mobileSaved)
+                AgentWakeButton(view: view, onWake: controller.wake, onRetry: controller.retry)
+              else
+                PetCover(
+                  active: toolbarOpen,
+                  child: ExpandableToolbar(
+                    expanded: toolbarOpen,
+                    expandUpward: true,
+                    gap: 8,
+                    tapGroupId: _composerGroup,
+                    decoratePanel: false,
+                    deferEscapeToFocus: _focus,
+                    onDismiss: _dismissSendToolbar,
+                    panel: SendModeToolbar(
+                      onPick: _pickSendToolbarMode,
+                      modes: _sendModes(view),
+                      onDictate: _dictateMore,
                     ),
-                    keyboardInset: MediaQuery.viewInsetsOf(context).bottom,
-                    footer: composerOpens ? const AgentComposerModelPill() : null,
-                    tray: ComposerTrayStack.maybe(
-                      quote: switch (quote) {
-                        final quote? => QuoteChip(
-                          quote: quote,
-                          onRemove: () {
-                            _dismissSendToolbar();
-                            ref.read(composerQuoteProvider.notifier).clear(_draftKey);
-                          },
-                        ),
-                        null => null,
+                    bar: Composer(
+                      key: ValueKey(_draftKey),
+                      fullscreen: _fullscreenDraft,
+                      onFullscreenChanged: _setDraftEditor,
+                      controller: _input,
+                      focusNode: _focus,
+                      groupId: _composerGroup,
+                      hardwareEnterSends: ref.watch(settingsProvider.select((s) => s.hardwareEnterSends)),
+                      // The send sound plays from _send, once the message has gone.
+                      sendSound: false,
+                      connected: connected,
+                      running: view.running,
+                      stopping: view.stopping,
+                      busy: view.opening || view.pending != null,
+                      // The tool row and the strip already say an approval waits:
+                      // the hint stays the plain one.
+                      waiting: approval != null || question != null,
+                      modeLabel: question == null
+                          ? null
+                          : answerInComposer
+                          ? l10n.chatAnswerMode
+                          : view.queuesWhileRunning
+                          ? l10n.chatMessageMode
+                          : null,
+                      waitHint: approval != null
+                          ? null
+                          : answerInComposer
+                          ? l10n.chatAnswerHint
+                          : question != null
+                          ? l10n.commonWaitingAnswer
+                          : null,
+                      runningHint: switch (_busyMode(view)) {
+                        SendMode.steer => null,
+                        SendMode.interrupt => l10n.agentRunningHintInterrupt,
+                        _ when view.queuesWhileRunning => l10n.agentRunningHintQueue,
+                        _ => isDesktop ? l10n.desktopAgentRunningHintBusy : l10n.agentRunningHintBusy,
                       },
-                      attachments: _drafts.isEmpty ? null : ComposerTray(items: _drafts, onRemove: _removeDraft),
+                      placeholder: l10n.agentBackendPlaceholder(label),
+                      // The page's context: Scaffold drops the keyboard inset below.
+                      maxLines: Composer.linesFor(context),
+                      onSend: () => unawaited(_send()),
+                      onSendOptions: _sendOptions,
+                      onStop: () => unawaited(controller.stop()),
+                      voice: _voice,
+                      onKeyEvent: _composerKey,
+                      onContentInserted: connected ? _pasteContent : null,
+                      onDesktopPaste: isDesktop && connected ? _pasteDesktop : null,
+                      hasDesktopClipboardAttachment: isDesktop && connected
+                          ? () => ref.read(desktopClipboardProvider).hasAttachment()
+                          : null,
+                      hasAttachments: _drafts.isNotEmpty,
+                      leading: TextFieldTapRegion(
+                        groupId: _composerGroup,
+                        child: AttachButton(
+                          onPressed: connected ? _attach : null,
+                          onExpand: view.opening ? null : () => _setDraftEditor(true),
+                          contextFraction: fraction,
+                        ),
+                      ),
+                      keyboardInset: MediaQuery.viewInsetsOf(context).bottom,
+                      footer: composerOpens ? const AgentComposerModelPill() : null,
+                      tray: ComposerTrayStack.maybe(
+                        quote: switch (quote) {
+                          final quote? => QuoteChip(
+                            quote: quote,
+                            onRemove: () {
+                              _dismissSendToolbar();
+                              ref.read(composerQuoteProvider.notifier).clear(_draftKey);
+                            },
+                          ),
+                          null => null,
+                        },
+                        attachments: _drafts.isEmpty ? null : ComposerTray(items: _drafts, onRemove: _removeDraft),
+                      ),
                     ),
                   ),
                 ),
-              ),
             ],
           ),
         ),

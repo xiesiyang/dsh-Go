@@ -21,6 +21,7 @@ import '../../../state/plugin_config/plugin_config_state.dart';
 import '../../../state/plugins_state.dart';
 import '../../../state/sessions_state.dart';
 import '../../../state/slim_mode_state.dart';
+import '../../../state/update_state.dart' show appUpdatesEnabledProvider;
 import '../../../state/workshop_dependencies.dart' show workshopOriginProvider;
 import '../../common/app_sheet.dart' show groupTitleStyle;
 import '../../common/ask_ai.dart';
@@ -272,7 +273,12 @@ typedef _IndexKey = ({bool androidFeatures, bool desktop, String locale});
 /// Older plugin titles use AppLocale.current even when passed a locale.
 final _searchIndexProvider = Provider.autoDispose.family<SettingsSearchIndex, _IndexKey>(
   (ref, key) => SettingsSearchIndex(
-    spots: [...SettingsIndex.spots, ...ref.watch(_pluginSpotsProvider)],
+    spots: [
+      ...ref.watch(appUpdatesEnabledProvider)
+          ? SettingsIndex.spots
+          : SettingsIndex.spots.where((s) => s != Spots.updateCheck && s != Spots.updateAuto),
+      ...ref.watch(_pluginSpotsProvider),
+    ],
     features: ref.watch(featureSectionsProvider),
     active: AppLocale.lookup(Locale(key.locale.split(RegExp(r'[-_]')).first)),
     zh: lookupL10n(AppLocale.zhCN),

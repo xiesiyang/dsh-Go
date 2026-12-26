@@ -2,17 +2,24 @@
 // sidebar folding and resizing, a right click standing in for a long press, and a phone
 // taking the pairing code.
 
+import 'dart:ui' show Tristate;
+
 import 'package:dsh_app/desktop/this_computer.dart';
 import 'package:dsh_app/desktop/ui/desktop_layout_state.dart';
 import 'package:dsh_app/desktop/ui/desktop_sidebar.dart';
 import 'package:dsh_app/desktop/ui/first_run.dart';
 import 'package:dsh_app/l10n/l10n.dart';
+import 'package:dsh_app/remote/link_status.dart';
+import 'package:dsh_app/state/connection_state.dart';
+import 'package:dsh_app/state/hosts_state.dart';
 import 'package:dsh_app/state/phone_state.dart' show phoneChannelProvider;
 import 'package:dsh_app/state/sessions_state.dart';
 import 'package:dsh_app/ui/chat/chat_screen.dart';
 import 'package:dsh_app/ui/common/side_insets.dart';
 import 'package:dsh_app/ui/features/all_features_page.dart';
 import 'package:dsh_app/ui/hive/hive_page.dart';
+import 'package:dsh_app/ui/remote/network_details_sheet.dart';
+import 'package:dsh_app/ui/remote/remote_screen.dart';
 import 'package:dsh_app/ui/settings/settings_screen.dart';
 import 'package:dsh_app/ui/shell/home_shell.dart';
 import 'package:dsh_app/ui/shell/sessions_drawer.dart';
@@ -31,6 +38,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../chat/support/harness.dart';
+import '../remote/support/fake_relay.dart';
 import '../shell/adaptive/support.dart';
 import '../usage/support.dart';
 import 'support.dart';
@@ -88,6 +96,93 @@ void main() {
 
     await _command(tester, LogicalKeyboardKey.digit1);
     expect(container.read(desktopSectionProvider), DesktopSection.chat);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('host details open Devices locally and network details remotely; switching returns to chat', (
+    tester,
+  ) async {
+    useDesktop(tester, const Size(1280, 800));
+    mockClipboard(tester);
+    final watched = <HostRef>{};
+    await tester.pumpWidget(
+      desktopApp(
+        overrides: [
+          ...desktopOverrides(),
+          defaultHostProvider.overrideWithValue(HostRef.thisComputer),
+          relayBackendProvider.overrideWithValue(FakeRelayBackend(user: sampleRelayUser)),
+          hostLinkStatusProvider.overrideWith((ref, host) {
+            watched.add(host);
+            return Stream.value(const HostLinkStatus(HostLinkPhase.connected, path: RelayPath.relay));
+          }),
+        ],
+      ),
+    );
+    await _settle(tester);
+    final switcher = find.byKey(const ValueKey('desktop-host-switcher'));
+    final details = find.byKey(const ValueKey('desktop-host-details'));
+    final container = ProviderScope.containerOf(tester.element(switcher));
+    expect(find.descendant(of: switcher, matching: find.text('书房电脑')), findsOneWidget);
+    expect(find.descendant(of: switcher, matching: find.text('运行中')), findsOneWidget);
+    await tester.tap(details);
+    await _settle(tester);
+    expect(container.read(desktopSectionProvider), DesktopSection.devices);
+    await tester.tap(switcher);
+    await _settle(tester);
+    final remote = find.byKey(const ValueKey('host-row-relay-mac'));
+    expect(tester.getBottomLeft(remote).dy, lessThan(tester.getTopLeft(switcher).dy));
+    expect(watched, isNot(contains(const HostRef.relay('mac'))));
+    await tester.tap(find.byKey(const ValueKey('host-row-relay-nas')));
+    await _settle(tester);
+    await tester.tap(find.text('取消'));
+    await _settle(tester);
+    expect(container.read(activeHostProvider), HostRef.thisComputer);
+    expect(container.read(desktopSectionProvider), DesktopSection.devices);
+    expect(container.read(currentSessionProvider), 's1');
+    await tester.tap(switcher);
+    await _settle(tester);
+    await tester.tap(remote);
+    await _settle(tester);
+    expect(container.read(activeHostProvider), const HostRef.relay('mac'));
+    expect(container.read(desktopSectionProvider), DesktopSection.chat);
+    expect(container.read(currentSessionProvider), isNull);
+    expect(find.descendant(of: switcher, matching: find.text('家里的 Mac')), findsOneWidget);
+    expect(find.descendant(of: switcher, matching: find.text('Relay 中继')), findsOneWidget);
+    await tester.tap(details);
+    await _settle(tester);
+    expect(
+      tester.widget<RemoteNetworkDetailsSheet>(find.byType(RemoteNetworkDetailsSheet)).host,
+      const HostRef.relay('mac'),
+    );
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await _settle(tester);
+    await _command(tester, LogicalKeyboardKey.keyB);
+    await tester.tap(switcher);
+    await _settle(tester);
+    expect(tester.getSemantics(remote).flagsCollection.isSelected, Tristate.isTrue);
+    await tester.tap(find.byKey(const ValueKey('host-row-computer-this')));
+    await _settle(tester);
+    expect(container.read(activeHostProvider), HostRef.thisComputer);
+    expect(find.text('切换主机'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('host menu dismisses with Escape and opens host management beside the sidebar', (tester) async {
+    final container = await _pump(tester);
+    final switcher = find.byKey(const ValueKey('desktop-host-switcher'));
+    await tester.tap(switcher);
+    await _settle(tester);
+    expect(find.text('切换主机'), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await _settle(tester);
+    expect(find.text('切换主机'), findsNothing);
+    await tester.tap(switcher);
+    await _settle(tester);
+    await tester.tap(find.text('管理远程主机'));
+    await _settle(tester);
+    expect(container.read(desktopSectionProvider), DesktopSection.chat);
+    expect(_onScreen(tester, find.byType(RemoteScreen)), isTrue);
+    expect(_onScreen(tester, switcher), isTrue);
     expect(tester.takeException(), isNull);
   });
 

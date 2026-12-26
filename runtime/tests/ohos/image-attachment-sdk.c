@@ -1,5 +1,5 @@
 /* Test-only derivative of frozen 376 for ordinary sequential attachment integration.
- * Real v3 factory, bridge and NDK code stay unchanged. These are 44 SDK call
+ * Real v3 factory, bridge and NDK code stay unchanged. These are SDK call
  * implementations, not pixel codecs or device color-handle ownership proof.
  * Byte origin and decode purpose are separate. JSONL is observation only. */
 #include "image-attachment-host.h"
@@ -262,8 +262,8 @@ Image_ErrorCode OH_ImageSourceNative_CreatePixelmap(OH_ImageSourceNative *s, OH_
   OH_PixelmapNative *m = NEW(maps, map_used, FX_MAP);
   m->source = s; m->role = verification ? FX_VERIFY : FX_BASE; m->width = s->width; m->height = s->height;
   /* These returned facts are independent of the request fields above. */
-  m->format = verification && s->alpha == PIXELMAP_ALPHA_TYPE_OPAQUE ? PIXEL_FORMAT_RGB_888 : PIXEL_FORMAT_RGBA_8888;
-  m->alpha = s->alpha;
+  m->format = PIXEL_FORMAT_RGBA_8888;
+  m->alpha = verification ? PIXELMAP_ALPHA_TYPE_PREMULTIPLIED : s->alpha;
   m->color = SRGB;
   m->hdr = false;
   if (!verification) stats.last_base_id = m->o.id;
@@ -329,6 +329,19 @@ Image_ErrorCode OH_PixelmapImageInfo_GetPixelFormat(OH_Pixelmap_ImageInfo *i, in
 }
 Image_ErrorCode OH_PixelmapImageInfo_GetAlphaMode(OH_Pixelmap_ImageInfo *i, int32_t *v) {
   ENTER(OH_PixelmapImageInfo_GetAlphaMode, i, FX_PIXEL_INFO); *v = i->alpha; return IMAGE_SUCCESS;
+}
+Image_ErrorCode OH_PixelmapImageInfo_GetRowStride(OH_Pixelmap_ImageInfo *info, uint32_t *stride) {
+  ENTER(OH_PixelmapImageInfo_GetRowStride, info, FX_PIXEL_INFO); *stride = info->width * 4; return IMAGE_SUCCESS;
+}
+Image_ErrorCode OH_PixelmapNative_AccessPixels(OH_PixelmapNative *map, void **address) {
+  static uint8_t pixels[FX_SOURCE_WIDTH * FX_SOURCE_HEIGHT * 4];
+  ENTER(OH_PixelmapNative_AccessPixels, map, FX_MAP);
+  FX_REQUIRE(map->role == FX_VERIFY && map->source->alpha == PIXELMAP_ALPHA_TYPE_OPAQUE);
+  FX_REQUIRE(map->width * map->height * 4 <= sizeof(pixels));
+  memset(pixels, 255, sizeof(pixels)); *address = pixels; return IMAGE_SUCCESS;
+}
+Image_ErrorCode OH_PixelmapNative_UnaccessPixels(OH_PixelmapNative *map) {
+  ENTER(OH_PixelmapNative_UnaccessPixels, map, FX_MAP); return IMAGE_SUCCESS;
 }
 Image_ErrorCode OH_PixelmapImageInfo_GetDynamicRange(OH_Pixelmap_ImageInfo *i, bool *v) {
   ENTER(OH_PixelmapImageInfo_GetDynamicRange, i, FX_PIXEL_INFO); *v = i->hdr; return IMAGE_SUCCESS;

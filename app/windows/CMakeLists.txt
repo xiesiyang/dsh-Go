@@ -143,3 +143,17 @@ endif()
 install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/runner/resources/app_icon.ico"
   DESTINATION "${INSTALL_BUNDLE_DATA_DIR}/${FLUTTER_ASSET_DIR_NAME}/desktop"
   COMPONENT Runtime)
+
+# Never put desktop workbench assets in the mobile Flutter bundle.
+install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../editor"
+  DESTINATION "${INSTALL_BUNDLE_DATA_DIR}" COMPONENT Runtime)
+set(DSH_EDITOR_WEB_DEFAULT "${CMAKE_CURRENT_SOURCE_DIR}/../../vscode-web")
+if(DEFINED ENV{DSH_EDITOR_WEB} AND NOT "$ENV{DSH_EDITOR_WEB}" STREQUAL "")
+  set(DSH_EDITOR_WEB_DEFAULT "$ENV{DSH_EDITOR_WEB}")
+endif()
+set(DSH_EDITOR_WEB "${DSH_EDITOR_WEB_DEFAULT}" CACHE PATH
+    "Prebuilt Code - OSS Web root (optional for non-editor builds)")
+if(IS_DIRECTORY "${DSH_EDITOR_WEB}")
+  install(DIRECTORY "${DSH_EDITOR_WEB}/" DESTINATION "${INSTALL_BUNDLE_DATA_DIR}/vscode-web"
+    COMPONENT Runtime)
+endif()

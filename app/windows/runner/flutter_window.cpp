@@ -8,6 +8,7 @@
 #include <utility>
 #include <vector>
 
+#include "editor_windows.h"
 #include "firewall_elevation.h"
 #include "flutter/generated_plugin_registrant.h"
 #include "utils.h"
@@ -18,7 +19,7 @@ namespace {
 
 constexpr UINT_PTR kShowFallbackTimer = 1;
 constexpr UINT kFirewallDoneMessage = WM_APP + 102;
-constexpr char kWindowsChannelName[] = "dsh/windows";
+constexpr char kDesktopChannelName[] = "dsh/desktop";
 
 const flutter::EncodableValue* FindValue(const flutter::EncodableMap* map,
                                          const char* key) {
@@ -117,6 +118,7 @@ bool FlutterWindow::OnCreate() {
   alive_->store(true, std::memory_order_release);
   RegisterPlugins(flutter_controller_->engine());
   RegisterWindowsChannel();
+  editors_ = std::make_unique<EditorWindows>(flutter_controller_->engine()->messenger());
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
   RegisterDropTarget();
 
@@ -160,6 +162,7 @@ void FlutterWindow::CleanupBeforeEngineTeardown() {
     drop_target_ = nullptr;
   }
   tray_.Destroy();
+  editors_.reset();
   pending_firewall_result_.reset();
   if (windows_channel_) {
     windows_channel_->SetMethodCallHandler(nullptr);
@@ -177,7 +180,7 @@ void FlutterWindow::OnDestroy() {
 void FlutterWindow::RegisterWindowsChannel() {
   windows_channel_ =
       std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
-          flutter_controller_->engine()->messenger(), kWindowsChannelName,
+          flutter_controller_->engine()->messenger(), kDesktopChannelName,
           &flutter::StandardMethodCodec::GetInstance());
   windows_channel_->SetMethodCallHandler(
       [this](const auto& call, auto result) {

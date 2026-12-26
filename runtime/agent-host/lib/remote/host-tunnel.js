@@ -14,6 +14,7 @@ import { watchAgent } from '../agents/watch.js';
 import { NoiseSession } from '../gateway/noise.js';
 import { RtcChunkCodec } from '../gateway/p2p.js';
 import { defaultStunIceServers, hasRtcFactory, mergeIceServers, resolveRtcFactory } from '../gateway/rtc.js';
+import { attachTerminal, findTerminal, terminalInput } from './terminal.js';
 import {
   acceptNegotiatedCapabilities, classifyControlClose, createControlFrame, createNoisePrologue,
   createRemoteMessage, decodeControlFrame, decodeRelayDataFrame, decodeRemoteMessage, DshfCodec,
@@ -158,6 +159,7 @@ export class HostTunnel extends EventEmitter {
   #hub;
   #gateway;
   #dsh;
+  #bindEditor;
   #version;
   #rtcFactory;
   #env;
@@ -184,7 +186,7 @@ export class HostTunnel extends EventEmitter {
   lastError = null;
 
   constructor({
-    api, deviceId, key, getAccessToken, hub, gateway, dsh, version,
+    api, deviceId, key, getAccessToken, hub, gateway, dsh, version, bindEditor,
     rtcFactory, env = process.env, backoff = {}, helloTimeoutMs = 15_000, logger,
   }) {
     super();
@@ -195,6 +197,7 @@ export class HostTunnel extends EventEmitter {
     this.#hub = hub;
     this.#gateway = gateway;
     this.#dsh = dsh;
+    this.#bindEditor = bindEditor;
     this.#version = remoteClientVersion(version);
     this.#rtcFactory = rtcFactory;
     this.#env = env;
@@ -896,6 +899,20 @@ export class HostTunnel extends EventEmitter {
         throw new ProtocolError('Peer static key mismatch.', 'PEER_IDENTITY_MISMATCH');
       }
       const reply = conn.noise.writeHandshake(Buffer.alloc(0));
+      // The embedder must authorize this exact peer, not just the account.
+      if (this.#bindEditor && conn.selectedTransport === 'relay' && !conn.viaRtc) {
+        conn.editor = this.#bindEditor({
+          clientDeviceId: conn.clientDeviceId, identityKey: toBase64Url(conn.expectedClientKey),
+          connectionId: conn.connectionId, signal: conn.abort.signal,
+          onEditorRevoked: () => { conn.editorRevoked = true; },
+          onEditorClosed: instanceId => {
+            // Even an idle window without an outstanding read must drop its local listener.
+            if (!conn.closed) void this.#sendRemote(conn, createRemoteMessage('event', {
+              event: 'dshgo.editor.closed', data: { instanceId },
+            })).catch(() => {}); // sendChain closes the failed connection.
+          },
+        });
+      }
       conn.secureReady = true;
       this.#sendControl('secure.handshake', {
         connectionId: conn.connectionId,
@@ -996,13 +1013,24 @@ export class HostTunnel extends EventEmitter {
           'harness.remote.v3',
           'agent.backends.v1',
           'dsh.go.agents.v1',
-          ...(hasDsh ? [] : ['dshgo.agents-only.v1']),
+          ...(conn.editor && !conn.editorRevoked ? ['dshgo.editor.v1'] : []),
+          hasDsh ? 'harness.terminal.v1' : 'dshgo.agents-only.v1',
         ],
         harnessVersion: dshVersion,
         gatewayId: this.#gateway?.id ?? null,
         hasDsh,
       });
       return;
+    }
+
+    if (method === 'dshgo.editor.call' && conn.editor) {
+      let result;
+      try { result = await conn.editor(params); }
+      catch (error) {
+        if (error?.code === 'EDITOR_VERSION_MISMATCH') return reject(error.code, 'Incompatible editor build.');
+        return reject('EDITOR_REFUSED', 'Editor operation refused.');
+      }
+      return respond(result);
     }
 
     if (method === 'remote.secure.negotiate') {
@@ -1034,6 +1062,10 @@ export class HostTunnel extends EventEmitter {
       const endpoint = params?.endpoint;
       if (typeof streamId !== 'string' || !streamId || !isValidRemoteEndpoint(endpoint)) {
         await reject('INVALID_MESSAGE', 'streamId and valid endpoint are required');
+        return;
+      }
+      if (conn.streams.has(streamId)) {
+        await reject('BAD_REQUEST', 'Stream already open');
         return;
       }
       if (conn.streams.size >= MAX_STREAMS_PER_CONN) {
@@ -1107,6 +1139,10 @@ export class HostTunnel extends EventEmitter {
       }
     }
 
+    if (endpoint === 'terminal/write' || endpoint === 'terminal/resize') {
+      return terminalInput(conn.streams, endpoint, args);
+    }
+
     // Proxy any other endpoint to local DSH when running.
     const ep = await this.#dsh?.endpoint?.().catch(() => undefined);
     if (!ep) {
@@ -1167,15 +1203,19 @@ export class HostTunnel extends EventEmitter {
     conn.abort.signal.addEventListener('abort', onConnAbort, { once: true });
     const entry = {
       abort: ac,
-      close: () => conn.abort.signal.removeEventListener('abort', onConnAbort),
+      close: () => {
+        conn.abort.signal.removeEventListener('abort', onConnAbort);
+        if (conn.streams.get(streamId) === entry) conn.streams.delete(streamId);
+      },
     };
+    // Reserve the id before authentication awaits, so a second open cannot replace a live attachment.
+    conn.streams.set(streamId, entry);
 
     const emitFrame = value => this.#sendRemote(conn, createRemoteMessage('event', {
       event: 'harness.remote.frame',
       data: { streamId, hasValue: true, value },
     }));
     const emitClosed = (reason, failure) => {
-      if (conn.streams.get(streamId) === entry) conn.streams.delete(streamId);
       entry.close?.();
       if (conn.closed) return Promise.resolve();
       return this.#sendRemote(conn, createRemoteMessage('event', {
@@ -1193,7 +1233,6 @@ export class HostTunnel extends EventEmitter {
         await reject('BAD_REQUEST', 'key is required');
         return;
       }
-      conn.streams.set(streamId, entry);
       if (node && request.hiveOnly === true) {
         conn.hiveReplies.set(node, frame => {
           if (!conn.closed && !ac.signal.aborted) void emitFrame({ frames: [frame] });
@@ -1209,11 +1248,11 @@ export class HostTunnel extends EventEmitter {
             if (conn.closed || ac.signal.aborted) break;
             await emitFrame(item);
           }
-          if (conn.streams.has(streamId)) {
+          if (conn.streams.get(streamId) === entry) {
             await emitClosed(ac.signal.aborted ? 'cancelled' : 'completed');
           }
         } catch (err) {
-          if (conn.streams.has(streamId)) {
+          if (conn.streams.get(streamId) === entry) {
             const failure = agentFailure(err);
             await emitClosed('failed', { code: failure.code, message: failure.message, details: err?.details ?? {} });
           }
@@ -1227,7 +1266,7 @@ export class HostTunnel extends EventEmitter {
     if (endpoint === '$events') {
       const ep = await this.#dsh?.endpoint?.().catch(() => undefined);
       if (!ep) {
-        conn.streams.set(streamId, entry);
+        if (ac.signal.aborted) return reject('CANCELLED', 'Stream closed');
         await respond({ opened: true, streamId });
         await emitFrame({
           type: 'ready',
@@ -1259,6 +1298,13 @@ export class HostTunnel extends EventEmitter {
       await reject('DSH_PROXY_ERROR', err?.message || 'Failed to authenticate to local DSH');
       return;
     }
+    if (entry.abort.signal.aborted) return reject('CANCELLED', 'Stream closed');
+    const follow = endpoint === 'terminal/follow';
+    if (follow && (typeof args.attachmentId !== 'string' || !args.attachmentId || findTerminal(conn.streams, args))) {
+      entry.close();
+      await reject('BAD_REQUEST', 'A unique terminal attachment identity is required');
+      return;
+    }
     let ws;
     try {
       ws = new WebSocket(`ws://127.0.0.1:${ep.port}/api/remote.mux`, { headers: { cookie } });
@@ -1268,16 +1314,22 @@ export class HostTunnel extends EventEmitter {
       await reject('DSH_PROXY_ERROR', err?.message || 'Failed to open local DSH stream');
       return;
     }
+    if (follow) {
+      entry.terminal = attachTerminal(ws, streamId, args, emitFrame);
+      endpoint = 'terminal/attach';
+      args = { agentId: args.agentId, id: args.id };
+    }
+    const onItem = entry.terminal?.frame ?? emitFrame;
     let opened = false;
     const prevClose = entry.close;
     entry.close = () => {
       prevClose?.();
+      entry.terminal?.close();
       try {
         if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'cancel', streamId }));
       } catch { /* ignore */ }
       safeCloseWs(ws, 1000);
     };
-    conn.streams.set(streamId, entry);
     await respond({ opened: true, streamId });
 
     ws.addEventListener('open', () => {
@@ -1290,7 +1342,7 @@ export class HostTunnel extends EventEmitter {
       let frame;
       try { frame = JSON.parse(ev.data); } catch { return; }
       if (frame.streamId !== streamId) return;
-      if (frame.type === 'item') void emitFrame(frame.value);
+      if (frame.type === 'item') void onItem(frame.value);
       else if (frame.type === 'end') { void emitClosed('completed'); safeCloseWs(ws, 1000); }
       else if (frame.type === 'error') { void emitClosed('failed', frame.error ?? { code: 'internal', message: 'DSH stream failed', details: {} }); safeCloseWs(ws, 1000); }
     });
@@ -1298,11 +1350,11 @@ export class HostTunnel extends EventEmitter {
       if (!opened && !conn.closed && !entry.abort.signal.aborted && this.#dshCookie?.cookie === cookie) {
         this.#dshCookie = null;
       }
-      if (conn.streams.has(streamId)) void emitClosed('completed');
+      if (conn.streams.get(streamId) === entry) void emitClosed('completed');
     });
     ws.addEventListener('error', () => {
       if (!opened && this.#dshCookie?.cookie === cookie) this.#dshCookie = null;
-      if (conn.streams.has(streamId)) {
+      if (conn.streams.get(streamId) === entry) {
         void emitClosed('failed', { code: 'DSH_PROXY_ERROR', message: 'Local DSH stream error', details: {} });
       }
     });

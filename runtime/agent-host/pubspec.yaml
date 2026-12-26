@@ -18,6 +18,7 @@ flutter:
     - bin/
     - lib/
     - lib/agents/
+    - lib/editor/
     - lib/gateway/
     - lib/hive/
     - lib/remote/

@@ -32,7 +32,7 @@ import { mkdir, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import { bundledClaude, claudeSdkInstalledVersion, useInstalledClaudeSdk } from './claude-sdk.js';
-import { CliEnvironmentManager, fallbackLocateExecutable, normalizeEnv, pathKeyOf, splitPathEnv } from './cli-env.js';
+import { CliEnvironmentManager, dshCliEnv, fallbackLocateExecutable, normalizeEnv, pathKeyOf, splitPathEnv } from './cli-env.js';
 import { CliPaths } from './cli-paths.js';
 import { WslScanner, indexWslMatches } from './wsl-scan.js';
 import { installationOf, installAgent } from './agent-install.js';
@@ -40,7 +40,7 @@ import { CustomAcpAgents, customAgentRow } from './custom-acp.js';
 import { cleanAgentDiagnostic } from './diagnostics.js';
 import { activeApiKey, agyApiKeyEnv, API_KEY_BACKENDS, listApiKeys, removeApiKey, saveApiKey, useApiKey } from './api-keys.js';
 import { attachCustomAcpEnv, attachPresetAcpChannel, channelHomeSlug, cleanChannelHome, resolveAcpChannelEnv, resolveQwenArgs } from './acp-env.js';
-import { detectOAuth, nativeProtocolOf } from './oauth-detect.js';
+import { detectOAuth, hasClaudeSettingsAuth, nativeProtocolOf } from './oauth-detect.js';
 import { Asks, permissionOf } from './asks.js';
 import { AgentError } from './errors.js';
 import { createHandoff } from './handoff.js';
@@ -57,6 +57,8 @@ import { DEFAULT_MODE_OPTION, isAutoApprovablePermission, isBypassMode, SessionM
 import { SessionSettings } from './session-settings.js';
 import { FileUploads } from './file-upload.js';
 import { readInstructionFile, writeInstructionFile } from './instruction-files.js';
+import { dshStoreHome, normalizeCatalogRows } from './catalog-filter.js';
+import { dshPreview } from './dsh-history.js';
 import { newId } from '../hive/feed.js';
 import { Node } from '../hive/node.js';
 
@@ -119,6 +121,8 @@ const withTimeout = (promise, ms, fallback) => {
 };
 
 const kindOf = id => (id.startsWith('acp:') ? 'acp' : 'native');
+// Other catalogs may permanently delete the session.
+const canArchive = backend => backend?.id === 'codex' && backend.catalog?.deleteAction === 'archive' && typeof backend.catalog.delete === 'function';
 const optional = (name, value) => (value === undefined ? {} : { [name]: value });
 const levelOf = level => ({ id: level.id, label: level.label, ...optional('description', level.description) });
 const commandOf = command => ({ name: command.name, ...optional('description', command.description), ...optional('argumentHint', command.argumentHint) });
@@ -126,6 +130,7 @@ const imageOf = ref => ({ id: ref.id, width: ref.width, height: ref.height, ...o
 const commandsOf = async capabilities => (capabilities.commands === undefined ? [] : (await capabilities.commands.list().catch(() => [])).map(commandOf));
 
 /** DSH as its own command offers it (`dsh --profile acp`), for a host DSH does not run in. */
+const nativeDshKey = key => key.startsWith('dsh/') || key.startsWith('dsh-desktop/');
 const DSH_AGENT = { key: 'dsh', label: 'DSH', command: 'dsh', args: ['--profile', 'acp'], versionArgs: ['--version'], hint: 'Install DSH: npm i -g @deepseek-ai/dsh' };
 
 /** Synchronous PATH/file existence check without spawning the CLI. */
@@ -158,6 +163,7 @@ export class AgentHub {
   #maxLive;
   #idleMs;
   #phone;
+  #restrictedClaude = false;
   #module;
   #vendor;
   #tokens;
@@ -175,6 +181,7 @@ export class AgentHub {
   #detectSeq = new Map();
   #querying = new Set();
   #catalogs = new Map();
+  #dshCache = new Map();
   #live = new Map();
   #closedLogs = new Map(); // recently evicted/closed session key -> last messages, so peer read survives maxLive eviction
   #opening = Promise.resolve();
@@ -223,6 +230,7 @@ export class AgentHub {
   #peerServer;
   #peerDefaults; // what sessions opened for each other start with
   #dshAgent = false; // DSH takes part as an agent process of its own
+  #webDsh;
   #neighbours;
   /** This host among the nodes it is linked to; each live session is its feed `s/<key>`. */
   node = (() => {
@@ -272,7 +280,9 @@ export class AgentHub {
     if (peers) {
       this.#peers = new Peers([this.#driver(), ...peers], { logger });
       this.#peerDefaults = new PeerDefaults(dataRoot);
-      this.#dshAgent = !peers.some(driver => driver.owns('dsh/'));
+      const nativeDsh = peers.find(driver => driver.owns('dsh/'));
+      this.#webDsh = nativeDsh?.available;
+      this.#dshAgent = !nativeDsh || !!this.#webDsh;
       this.#peerServer = new PeerServer(this.#peers, dataRoot);
       this.#peers.rooms = new Rooms({ node: this.node, peers: this.#peers, dataRoot, logger, phone: this.#phone });
       this.#peers.folder = path => this.#folder(path);
@@ -390,13 +400,18 @@ export class AgentHub {
     return wrapped;
   }
 
+  #bindClaudeSdk(module) {
+    const restrictBypass = !this.#phone && process.getuid?.() === 0;
+    this.#restrictedClaude = useInstalledClaudeSdk(module, this.#dataRoot, restrictBypass) && restrictBypass;
+  }
+
   async #backends() {
     this.#module ??= this.#load().then(async module => {
       this.#vendor = module;
-      useInstalledClaudeSdk(module, this.#dataRoot);
+      this.#bindClaudeSdk(module);
       const customSpecs = await this.#custom.list();
       const dshSpec = this.#dshAgent
-        ? this.#applyCommandOverride(attachPresetAcpChannel(DSH_AGENT, { resolveEnv: () => this.#cliEnvDelta() }), 'acp:dsh', true)
+        ? this.#applyCommandOverride(attachPresetAcpChannel(DSH_AGENT, { resolveEnv: () => dshCliEnv(this.#cliEnvDelta()) }), 'acp:dsh', true)
         : undefined;
       if (dshSpec) this.#specs.set('acp:dsh', dshSpec);
       const specs = [
@@ -484,7 +499,7 @@ export class AgentHub {
     }
     if (!command) return undefined;
     try {
-      return locate(command, { env });
+      return locate(command, { env: backendId === 'acp:dsh' ? dshCliEnv(env) : env });
     } catch {
       return undefined;
     }
@@ -630,7 +645,9 @@ export class AgentHub {
       }))
       : Promise.resolve(undefined);
 
-    const rowsPromise = Promise.all([...backends.values()].map(async backend => {
+    // Keep ACP registered for existing handles and for the next Web disconnect.
+    const visible = [...backends.values()].filter(backend => backend.id !== 'acp:dsh' || !this.#webDsh?.() || only?.includes(backend.id));
+    const rowsPromise = Promise.all(visible.map(async backend => {
       const host = this.#host(backend.id, cwd, locale, undefined, { envSnapshot });
       const lang = host.locale();
       const cached = this.#detected.get(backend.id);
@@ -670,6 +687,7 @@ export class AgentHub {
         oauth,
         // ACP detection may clear its catalog while another list uses the previous result.
         resumable: kindOf(backend.id) === 'acp' ? detection?.installed === true : backend.catalog !== undefined,
+        ...(canArchive(backend) ? { canArchive: true } : {}),
       };
     }));
 
@@ -782,6 +800,11 @@ export class AgentHub {
     const seq = (this.#detectSeq.get(backend.id) ?? 0) + 1;
     this.#detectSeq.set(backend.id, seq);
     const pending = this.#probe(backend, host, { envSnapshot, module }).then(detection => {
+      if (backend.id === 'claude' && detection.status === 'ready' && detection.auth === 'missing'
+        && !activeApiKey(host.dataDir, 'claude') && hasClaudeSettingsAuth(host.env)) {
+        detection.auth = 'ok';
+        delete detection.hint;
+      }
       if (!this.#disposed && this.#detectSeq.get(backend.id) === seq) {
         this.#detected.set(backend.id, { at: Date.now(), cwd, locale, detection });
       }
@@ -1144,7 +1167,7 @@ export class AgentHub {
         for (const listener of job.listeners) listener(progress);
       },
     });
-    if (result.ok && !this.#disposed && backend.id === 'claude') useInstalledClaudeSdk(module, this.#dataRoot);
+    if (result.ok && !this.#disposed && backend.id === 'claude') this.#bindClaudeSdk(module);
     return result;
   }
 
@@ -1153,8 +1176,10 @@ export class AgentHub {
     const backend = (await this.#backends()).backends.get(backendId);
     if (this.#disposed) throw new AgentError('disposed', 'agent hub is closed');
     if (backend === undefined) throw new AgentError('unknown-backend', `unknown backend ${backendId}`);
-    if (backend.catalog?.preview === undefined) throw new AgentError('unsupported', `${backendId} cannot preview a saved session`);
-    const preview = await backend.catalog.preview(sessionId, { cwd, limit });
+    let preview;
+    if (backend.catalog?.preview) preview = await backend.catalog.preview(sessionId, { cwd, limit });
+    else if (backendId === 'acp:dsh') preview = await dshPreview(dshStoreHome(this.#cliEnvDelta().DSH_HOME), sessionId, limit);
+    else throw new AgentError('unsupported', `${backendId} cannot preview a saved session`);
     // null survives JSON; a session the backend cannot read is not an empty one.
     if (preview === undefined) return null;
     return {
@@ -1182,17 +1207,14 @@ export class AgentHub {
         await this.#channelOp(channels =>
           channels.syncGatewayForBackend(backendId, target => this.#ensureGateway(target)));
       }
-      const query = backend.catalog.list(cwd ? { cwd } : { allProjects: true });
+      const query = backend.catalog.list(cwd ? { cwd } : { allProjects: true })
+        .then(raw => normalizeCatalogRows(raw, {
+          backendId, cwd, dshCache: this.#dshCache,
+          dshHome: backendId === 'acp:dsh' ? this.#cliEnvDelta().DSH_HOME : undefined,
+        }));
       const querying = query.catch(() => {}).finally(() => this.#querying.delete(querying));
       this.#querying.add(querying);
-      const rows = (await query).map(row => ({
-        id: row.id,
-        title: row.title?.text ?? '',
-        cwd: row.cwd,
-        createdAt: row.createdAt,
-        updatedAt: row.updatedAt,
-        model: row.model,
-      }));
+      const rows = await query;
       if (current() && sequence > entry.committed) {
         entry.rows = rows;
         entry.committed = sequence;
@@ -1227,6 +1249,32 @@ export class AgentHub {
       signal?.addEventListener('abort', stop, { once: true });
     }
     return rows;
+  }
+
+  archive(backendId, sessionId, cwd) {
+    // Serialize with resume so an opening thread cannot become live during archive.
+    const step = this.#opening.then(async () => {
+      const backend = (await this.#backends()).backends.get(backendId);
+      if (!canArchive(backend)) throw new AgentError('unsupported', 'this backend cannot archive sessions');
+      const key = `${backendId}/${sessionId}`;
+      const live = this.#live.get(key);
+      if (live && (live.session.status !== 'idle' || live.activeTurn || live.cancellation || live.claiming ||
+          live.queue.length || [...live.submissions.values()].some(entry => entry.receipt?.state === 'received'))) {
+        throw new AgentError('session-busy', 'this session is still working');
+      }
+      if (live) live.archiving = true;
+      try {
+        await backend.catalog.delete(sessionId, cwd);
+      } catch (error) {
+        throw new AgentError('archive-failed', String(error?.message ?? error));
+      } finally {
+        if (live) live.archiving = false;
+      }
+      this.#catalogs.delete(backendId);
+      if (live) await this.close(key);
+    });
+    this.#opening = step.catch(() => {});
+    return step;
   }
 
   /** Open a session (or find the live one) and return its key; attach to receive its events. */
@@ -1367,6 +1415,11 @@ export class AgentHub {
     try {
       live.unsubscribe = session.subscribe(batch => (buffered ? buffered.push(batch) : this.#receive(live, batch)));
       history = await session.history();
+      if (backendId === 'acp:dsh' && target.kind === 'resume' &&
+          !history.some(event => event.type === 'user.message' || event.type === 'assistant.message')) {
+        const saved = await dshPreview(dshStoreHome(envSnapshot?.env.DSH_HOME), target.sessionId);
+        if (saved) history = [...saved.events, ...history];
+      }
       if (this.#disposed) throw new AgentError('disposed', 'agent hub is closed');
     } catch (error) {
       live.unsubscribe?.();
@@ -1457,6 +1510,9 @@ export class AgentHub {
       modes = { current: live.desiredMode ?? capabilities.modes.current(), options };
     } else if (capabilities.permissions !== undefined) {
       modes = { current: live.desiredMode ?? 'default', options: [DEFAULT_MODE_OPTION, SYNTHETIC_BYPASS_OPTION] };
+    }
+    if (modes && this.#restrictedClaude && live.backendId === 'claude') {
+      modes.options = modes.options.filter(option => !isBypassMode(option.id));
     }
     return {
       ...Object.fromEntries(FLAGS.map(name => [name, capabilities[name] !== undefined])),
@@ -1555,6 +1611,7 @@ export class AgentHub {
       return refuse(String(error?.message ?? error));
     }
     if (this.#live.get(live.key) !== live) return refuse('this session is no longer running on the host', staged);
+    if (live.archiving) return refuse('this session is being archived', staged);
     if (live.cancellation) return refuse('a cancellation is still unsettled for this session', staged);
     if (kindOf(live.backendId) === 'acp' && (placement === 'followup' || placement === 'steer')) {
       if (live.queue.length > 0 || live.session.status !== 'idle') {
@@ -1723,7 +1780,7 @@ export class AgentHub {
   }
 
   async setModel(key, model) {
-    if (!this.#live.has(key) && key.startsWith('dsh/') && this.#peers?.describe(key)) {
+    if (!this.#live.has(key) && nativeDshKey(key) && this.#peers?.describe(key)) {
       const result = await this.#peers.setModel(key, model);
       if (result !== undefined) return result;
       throw new AgentError('unsupported', 'cannot switch models');
@@ -1742,7 +1799,7 @@ export class AgentHub {
   }
 
   async setMode(key, mode) {
-    if (!this.#live.has(key) && key.startsWith('dsh/') && this.#peers?.describe(key)) {
+    if (!this.#live.has(key) && nativeDshKey(key) && this.#peers?.describe(key)) {
       const result = await this.#peers.setMode(key, mode);
       if (result !== undefined) return result;
       throw new AgentError('unsupported', 'this session has no modes');
@@ -1751,6 +1808,9 @@ export class AgentHub {
     const modes = live.session.capabilities.modes;
     const canSyntheticBypass = live.session.capabilities.permissions !== undefined;
     const bypass = isBypassMode(mode);
+    if (bypass && this.#restrictedClaude && live.backendId === 'claude') {
+      throw new AgentError('unsupported', 'Claude Code cannot bypass permissions as root');
+    }
     const wasSynthetic = live.syntheticBypass;
     const beforeEvents = live.modeEvents;
     if (bypass) {
@@ -1811,7 +1871,7 @@ export class AgentHub {
   }
 
   async setEffort(key, effort) {
-    if (!this.#live.has(key) && key.startsWith('dsh/') && this.#peers?.describe(key)) {
+    if (!this.#live.has(key) && nativeDshKey(key) && this.#peers?.describe(key)) {
       const result = await this.#peers.setEffort(key, effort);
       if (result !== undefined) return result;
       throw new AgentError('unsupported', 'has no effort levels');
@@ -2316,7 +2376,7 @@ export class AgentHub {
       this.#notifySlot();
     };
     return {
-      owns: key => !key.startsWith('dsh/'),
+      owns: key => !nativeDshKey(key),
       agents,
       open: async (backendId, cwd, sessionId, { mode, model, effort, requesterKey } = {}) => {
         const key = await this.start({

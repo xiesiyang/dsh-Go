@@ -6,7 +6,7 @@
 // - Phone DSH driver (dsh-peer.js) mode tracking, bypass, and held-approval settlement
 // - Exact file parity between runtime/agent-host and runtime/bridge/dsh-go-bridge
 import assert from 'node:assert/strict';
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -122,6 +122,35 @@ for (const [variant, Hub, makeCommands, runCmd] of [
   ['agent-host', HostHub, hostCommands, hostRun],
   ['bridge', BridgeHub, bridgeCommands, bridgeRun],
 ]) {
+  test(`${variant}: root Claude starts with approvals and cannot restore or synthesize bypass`, { skip: !process.getuid }, async t => {
+    t.mock.method(process, 'getuid', () => 0);
+    const root = mkdtempSync(join(tmpdir(), 'claude-root-'));
+    const sdk = join(root, 'claude-sdk', 'node_modules', '@anthropic-ai', 'claude-agent-sdk');
+    mkdirSync(sdk, { recursive: true });
+    writeFileSync(join(sdk, 'package.json'), JSON.stringify({ version: '1.0.0', type: 'module', exports: './index.js' }));
+    writeFileSync(join(sdk, 'index.js'), 'export const query = input => input.options;');
+    writeFileSync(join(root, 'session-modes.json'), JSON.stringify({ 'claude/s1': { mode: 'bypassPermissions' } }));
+    const fake = makeBackendModule({ failClaudeBypass: true });
+    let sdkUrl;
+    fake.module.useClaudeSdkModule = url => { sdkUrl = url; };
+    const hub = new Hub({ dataRoot: root, load: async () => fake.module });
+    t.after(async () => { await hub.dispose(); rmSync(root, { recursive: true, force: true }); });
+    const key = await hub.start({ backendId: 'claude', target: { kind: 'resume', sessionId: 's1', cwd: root } });
+    const { query } = await import(sdkUrl);
+    for (const permissionMode of ['default', 'plan', 'acceptEdits', 'bypassPermissions']) {
+      const options = query({ options: { permissionMode, allowDangerouslySkipPermissions: true } });
+      assert.equal(options.allowDangerouslySkipPermissions, false);
+      assert.equal(options.permissionMode, permissionMode === 'bypassPermissions' ? 'default' : permissionMode);
+    }
+    const { modes } = await hub.capabilities(key);
+    assert.equal(modes.current, 'default');
+    assert.deepEqual(modes.options.map(option => option.id), ['default', 'acceptEdits', 'plan']);
+    await assert.rejects(hub.setMode(key, 'bypassPermissions'), { code: 'unsupported' });
+    assert.deepEqual(fake.modeCalls, []);
+    fake.sessions[0].parkPermission({ requestId: 'edit', toolName: 'Edit', options: [{ id: 'allow-once', kind: 'allow-once' }] });
+    assert.deepEqual(fake.permissionCalls, []);
+  });
+
   test(`${variant}: phone marker injects IS_SANDBOX=1 even when parent process UID is non-zero`, async t => {
     const saved = {
       DSH_GO_RUNTIME_ROOT: process.env.DSH_GO_RUNTIME_ROOT,
@@ -658,7 +687,7 @@ test('runtime/agent-host and runtime/bridge/dsh-go-bridge stay in byte-level par
   const hostRoot = new URL('../agent-host/lib/', import.meta.url);
   const bridgeRoot = new URL('../bridge/dsh-go-bridge/lib/', import.meta.url);
   const hostOnly = new Set(['dsh-ask-mcp.js']);
-  const bridgeOnly = new Set(['dsh-peer.js', 'link.js', 'remote.js', 'phone-mcp.js', 'phone-mcp-shim.js']);
+  const bridgeOnly = new Set(['link.js', 'remote.js', 'phone-mcp.js', 'phone-mcp-shim.js']);
   const allowedDiff = new Set(['dsh-ask.js', 'routes.js']);
 
   for (const subdir of ['agents', 'hive']) {

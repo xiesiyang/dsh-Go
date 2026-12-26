@@ -213,6 +213,15 @@ void main() {
     expect(find.byType(FilledButton), findsNothing);
   });
 
+  testWidgets('paired computer details do not identify the gateway as SSH', (tester) async {
+    await _pump(tester, host: const HostRef.computer('workstation'));
+    await tester.tap(find.byKey(_detailsKey));
+    await _frames(tester);
+    expect(find.text('DSH Go'), findsOneWidget);
+    expect(find.text('SSH'), findsNothing);
+    expect(find.text(appL10n.hostDetailsSshNetworkHint), findsNothing);
+  });
+
   testWidgets('an open sheet keeps the host whose icon was tapped', (tester) async {
     final container = await _pump(tester, status: const HostLinkStatus(HostLinkPhase.connected, path: RelayPath.lan));
     await tester.tap(find.byKey(_detailsKey));

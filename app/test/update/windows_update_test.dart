@@ -23,7 +23,9 @@ import 'support.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  const channel = MethodChannel('dsh/windows');
+  const channel = MethodChannel('dsh/desktop');
+  setUp(() => debugDesktopAssetKey = 'windows-x64');
+  tearDown(() => debugDesktopAssetKey = null);
   final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
   late Directory dir;
   late FakeHttp http;
@@ -108,6 +110,45 @@ void main() {
   });
 
   group('WindowsUpdateInstaller + AppUpdateController', () {
+    test('local Windows builds ignore cached offers and never check or download', () async {
+      SharedPreferences.setMockInitialValues({
+        'update_auto_check': true,
+        'update_latest': jsonEncode({
+          'schema': 1,
+          'version': '99.0.0',
+          'tag': 'v99.0.0',
+          'assets': {
+            'windows-x64': {
+              'name': 'dsh-go-windows-x64-99.0.0-setup.exe',
+              'url': 'https://example.test/setup.exe',
+              'size': 100,
+              'sha256': 'a' * 64,
+            },
+          },
+        }),
+      });
+      final container = ProviderContainer(
+        overrides: [
+          operatingSystemProvider.overrideWithValue('windows'),
+          updateHttpProvider.overrideWithValue(http),
+        ],
+      );
+      addTearDown(container.dispose);
+      final controller = container.read(appUpdateProvider.notifier);
+      await controller.ready;
+      final state = container.read(appUpdateProvider);
+      expect(state.loaded, isTrue);
+      expect(state.checkable, isFalse);
+      expect(state.autoCheck, isFalse);
+      expect(state.hasUpdate, isFalse);
+      expect(await controller.autoCheckIfDue(), isFalse);
+      await controller.onAppResumed();
+      expect(await controller.check(), UpdateCheckPhase.idle);
+      await controller.startDownload();
+      expect(container.read(appUpdateProvider).task, UpdateTaskPhase.idle);
+      expect(http.requests, isEmpty);
+    });
+
     test('inspect validates PE MZ header and rejects corrupt payloads', () async {
       final good = File('${dir.path}/setup.exe')..writeAsBytesSync([0x4D, 0x5A, 0x90, 0x00]);
       final bad = File('${dir.path}/corrupt.exe')..writeAsBytesSync([0x00, 0x00, 0x01, 0x02]);
@@ -165,6 +206,7 @@ void main() {
       final container = ProviderContainer(
         overrides: [
           operatingSystemProvider.overrideWithValue('windows'),
+          appUpdatesEnabledProvider.overrideWithValue(true),
           updateHttpProvider.overrideWithValue(http),
           updateInstallerProvider.overrideWithValue(installer),
           updateSourcesProvider.overrideWithValue(
@@ -226,6 +268,7 @@ void main() {
       final container = ProviderContainer(
         overrides: [
           operatingSystemProvider.overrideWithValue('windows'),
+          appUpdatesEnabledProvider.overrideWithValue(true),
           updateHttpProvider.overrideWithValue(http),
           updateInstallerProvider.overrideWithValue(installer),
           updateSourcesProvider.overrideWithValue(

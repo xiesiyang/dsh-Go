@@ -1,0 +1,16 @@
+{
+  "codeEditorTitle": "Code editor",
+  "codeEditorOpening": "Opening editor…",
+  "codeEditorRelay": "Connect to this host through the account relay.",
+  "codeEditorOffline": "The host is unavailable. Reconnect and try again.",
+  "codeEditorInactive": "Resume this Codex session first.",
+  "codeEditorUnsupported": "The editor is not enabled on this host. Update the host software or check its settings.",
+  "codeEditorRefused": "The host refused to open the editor. Check the session, workspace permissions and remote installation.",
+  "codeEditorVersion": "Editor versions differ. Install matching versions on both devices.",
+  "codeEditorMissing": "Editor components are missing. Reinstall the full offline package.",
+  "codeEditorRuntime": "WebView2 Runtime was not found. Repair it using the offline installer.",
+  "codeEditorWindow": "Could not create the editor window. Check WebView2 Runtime.",
+  "codeEditorFailed": "Could not open the code editor. Try again later.",
+  "codeEditorConfirmClose": "Closing the editor may discard unsaved changes. Select OK to close or Cancel to return to the editor.",
+  "codeEditorDisconnected": "The connection was lost or access was revoked. Copy your unsaved work, then reopen the editor manually when access is restored."
+}

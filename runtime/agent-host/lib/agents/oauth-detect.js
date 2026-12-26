@@ -57,9 +57,20 @@ function readTextQuiet(file) {
   try { return readFileSync(file, 'utf8'); } catch { return undefined; }
 }
 
+function claudeConfigDir(env, home) {
+  return expandTilde(env.CLAUDE_CONFIG_DIR?.trim(), home) || join(home, '.claude');
+}
+
+export function hasClaudeSettingsAuth(env) {
+  const dir = claudeConfigDir(env, resolveHome(env));
+  const settingsEnv = readJsonQuiet(join(dir, 'settings.json'))?.env;
+  return ['ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_API_KEY'].some(name =>
+    typeof settingsEnv?.[name] === 'string' && settingsEnv[name].trim() !== '');
+}
+
 function detectClaude(env, home, platform) {
   if (env.CLAUDE_CODE_OAUTH_TOKEN?.trim()) return { status: 'ok', detail: 'oauth-env' };
-  const configDir = expandTilde(env.CLAUDE_CONFIG_DIR?.trim(), home) || join(home, '.claude');
+  const configDir = claudeConfigDir(env, home);
   const creds = readJsonQuiet(join(configDir, '.credentials.json'));
   if (creds && Object.keys(creds).length > 0) return { status: 'ok', detail: 'credentials-file' };
   if (platform === 'darwin') return { status: 'unknown', detail: 'keychain' };

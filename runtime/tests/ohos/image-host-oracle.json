@@ -31,13 +31,17 @@
       "WebP two declared frames not a single image",
       "WebP ALPH declaration",
       "WebP lossless hint zero is still unknown alpha",
+      "JPEG input ICC remains metadata",
+      "JPEG packed sRGB drops ICC only",
+      "WebP packed ICC removal does not admit Exif",
+      "WebP packed sRGB preserves alpha and RIFF size",
       "GIF one image no transparency declaration",
       "GIF truncated image sub-block terminator (no partial facts)",
       "GIF GCE transparency scope",
       "GIF two images",
       "GIF application extension orientation unknown"
     ],
-    "summary": "container facts: 33 finite checks; no pixel decoding"
+    "summary": "container facts: 37 finite checks; no pixel decoding"
   },
   "ladder": {
     "cases": [
@@ -127,8 +131,8 @@
   "frozenTestInputs": [
     {
       "path": "runtime/tests/ohos/image-container-facts.c",
-      "bytes": 12197,
-      "sha256": "e093d395dad3ce91c5fc889c284c888632bc18a8dcb07e41e1a612859681545a",
+      "bytes": 14119,
+      "sha256": "8f5fcf6242601eea9239eab00f338cf6ea7df2a9180fe06ab54b7b871058ad2d",
       "mode": "0644"
     },
     {
@@ -157,8 +161,8 @@
     },
     {
       "path": "runtime/tests/ohos/image-ndk-contract.c",
-      "bytes": 16961,
-      "sha256": "a3b1d9dd0292cd768ff8cb1449a00ac32bc5137a49f7485c5a2552b70a3abcd3",
+      "bytes": 18210,
+      "sha256": "08602944e22e0327711c263304418d3b833c14cfde1906d65273f3db1b794438",
       "mode": "0644"
     },
     {
@@ -169,8 +173,8 @@
     },
     {
       "path": "runtime/tests/ohos/image-ndk-host.h",
-      "bytes": 2552,
-      "sha256": "80bbb9f64f0957082f5ba106574fc82a7fbdb4232fcb9715641c7421586344a0",
+      "bytes": 2588,
+      "sha256": "7308baf41814dfb56e5807d12436ae362bf160521b6419713fa1917dcbca33bd",
       "mode": "0644"
     },
     {
@@ -181,8 +185,8 @@
     },
     {
       "path": "runtime/tests/ohos/image-ndk-sdk-fake.c",
-      "bytes": 22863,
-      "sha256": "2e3597d420cacd626e016ef5748089ab6acb3322dfbd109670ab208a855132cf",
+      "bytes": 24000,
+      "sha256": "63101d9c65d8df0bdf491023e7e2972328dcf194b5b04ba356db808c913ebc0f",
       "mode": "0644"
     },
     {
@@ -205,8 +209,8 @@
     },
     {
       "path": "runtime/tests/ohos/image-ndk-oracle.json",
-      "bytes": 4770,
-      "sha256": "435038e1a89ffc841866620ba2a1dcc0fa7ca33d0ed38314515e2eabf84bf50d",
+      "bytes": 5139,
+      "sha256": "632710e17bdd0e05bb5afeb8495907e31ea88e7411bc0935ac03018ed27a7439",
       "mode": "0644"
     },
     {

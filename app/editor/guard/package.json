@@ -1,0 +1,10 @@
+{
+  "name": "editor-close-guard",
+  "publisher": "dsh-go",
+  "displayName": "%displayName%",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.151.0" },
+  "browser": "./extension.js",
+  "extensionKind": ["ui"],
+  "activationEvents": ["onCommand:dshGo.hasUnsavedChanges"]
+}

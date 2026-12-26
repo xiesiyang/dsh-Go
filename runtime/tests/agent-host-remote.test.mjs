@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -1303,6 +1303,8 @@ for (const mode of ['control-relay', 'relay-attach', 'webrtc']) {
     assert.ok(desc.capabilities.includes('agent.backends.v1'));
     assert.ok(desc.capabilities.includes('dsh.go.agents.v1'));
     assert.ok(desc.capabilities.includes('dshgo.agents-only.v1'));
+    assert.ok(!desc.capabilities.includes('dshgo.editor.v1'));
+    assert.ok(!desc.capabilities.includes('harness.terminal.v1'));
 
     // 2. Synthetic $events ready frame
     const evStreamId = uuidV7();
@@ -1380,6 +1382,114 @@ for (const mode of ['control-relay', 'relay-attach', 'webrtc']) {
     }
   });
 }
+
+test('opt-in editor endpoint is bound only after Relay Noise authentication', async t => {
+  const undo = cleanup(t);
+  const mock = createMockRemoteServer();
+  await mock.start();
+  undo(() => mock.close());
+  const hostKey = generateKey();
+  const hostId = uuidV7();
+  const tokens = mock.state.registerRawDevice({
+    deviceId: hostId, name: 'Editor Host', role: 'host', platform: 'linux',
+    identityKey: toBase64Url(hostKey.publicKey), clientVersion: '0.6.12',
+  });
+  let bound;
+  const tunnel = new HostTunnel({
+    api: new RemoteServerApi(mock.state.url), deviceId: hostId, key: hostKey,
+    getAccessToken: async () => tokens.accessToken,
+    bindEditor: peer => {
+      bound = peer;
+      return async params => {
+        if (params?.op !== 'probe') throw new Error('refused');
+        return { echo: 'ok' };
+      };
+    },
+    backoff: { min: 15, max: 30 },
+  });
+  undo(() => tunnel.stop());
+  tunnel.start();
+  await until(() => tunnel.status === 'connected');
+  const client = await connectNoiseTestClient(mock.state, {
+    hostDeviceId: hostId, hostIdentityKey: toBase64Url(hostKey.publicKey),
+  });
+  undo(() => client.close());
+  const description = await client.rpc('harness.transport.describe', {});
+  assert.ok(description.capabilities.includes('dshgo.editor.v1'));
+  assert.equal(bound.identityKey, mock.state.devices.get(bound.clientDeviceId).descriptor.identityKey);
+  assert.deepEqual(await client.rpc('dshgo.editor.call', { op: 'probe' }), { echo: 'ok' });
+  await assert.rejects(client.rpc('dshgo.editor.call', { op: 'forbidden' }), { code: 'EDITOR_REFUSED' });
+});
+
+test('startAgentHost scopes editor leases to the authorized Relay device without revoking chat', TIMEOUT, async t => {
+  const undo = cleanup(t);
+  const mock = createMockRemoteServer({ relayAttach: true });
+  await mock.start();
+  undo(() => mock.close());
+  const dataRoot = mkdtempSync(join(realpathSync(tmpdir()), 'agent-editor-remote-'));
+  undo(() => { assert.equal(realpathSync(dataRoot), dataRoot); rmSync(dataRoot, { recursive: true }); });
+  const commit = 'e'.repeat(40);
+  writeFileSync(join(dataRoot, 'product.json'), JSON.stringify({ commit }));
+  let grant, grantedKey, disposed = 0;
+  const host = await startAgentHost({
+    dataRoot, gateway: { listen: { host: '127.0.0.1', discoveryPort: null } },
+    hub: { load: async () => ({
+      claudeBackend: { id: 'claude', descriptor: { label: 'Claude' }, detect: async () => ({ installed: false }) }, ACP_PRESETS: [],
+      createAcpBackend: spec => ({ id: `acp:${spec.key}`, descriptor: { label: spec.label }, detect: async () => ({ installed: false }) }),
+      codexBackend: { id: 'codex', descriptor: { label: 'Codex' }, detect: async () => ({ installed: true }), open: async () => ({
+        ref: { backendId: 'codex', sessionId: 'fixture' }, cwd: dataRoot, status: 'idle',
+        capabilities: {}, history: async () => [], subscribe: () => () => {}, dispose: async () => {},
+        submit: async () => ({ accepted: true }),
+      }) },
+    }) },
+    editor: {
+      rehRoot: dataRoot,
+      authorize({ clientDeviceId, identityKey, sessionKey, folder }) {
+        if (mock.state.devices.get(clientDeviceId)?.descriptor.identityKey !== identityKey) return false;
+        grant ??= { clientDeviceId, identityKey };
+        return grant.clientDeviceId === clientDeviceId && grant.identityKey === identityKey
+          && (!sessionKey || (sessionKey === grantedKey && folder === dataRoot));
+      },
+      async launch() {
+        const exit = Promise.withResolvers();
+        return { port: 1, WebSocketImpl: WebSocket, exited: exit.promise, connectionToken: randomBytes(32).toString('base64url'),
+          async dispose() { disposed++; exit.resolve(); } };
+      },
+    },
+  });
+  undo(() => host.close());
+  const url = new URL(host.url);
+  const { body } = await apiPost(url, url.searchParams.get('token'), '/dsh-go/v1/remote-account', {
+    action: 'login-password', email: 'alice@example.test', password: 'secret-password-99', serverUrl: mock.state.url,
+  });
+  await until(() => host.remote.state().status === 'connected');
+  const client = await connectNoiseTestClient(mock.state, body);
+  undo(() => client.close());
+  const capable = async c => (await c.rpc('harness.transport.describe')).capabilities.includes('dshgo.editor.v1');
+  assert(await capable(client));
+  const other = await connectNoiseTestClient(mock.state, body);
+  undo(() => other.close());
+  assert.equal(await capable(other), false);
+  const command = async request => {
+    const { value } = await client.rpc('harness.remote.call', { endpoint: 'agentBackends/call', args: { request } });
+    assert.equal(value.ok, true, value.error?.message);
+    return value.result;
+  };
+  const { key } = await command({ op: 'open', backend: 'codex', target: { kind: 'resume', sessionId: 'fixture', cwd: dataRoot } });
+  const start = { op: 'start', sessionKey: key, commit };
+  await assert.rejects(client.rpc('dshgo.editor.call', start), { code: 'EDITOR_REFUSED' });
+  grantedKey = key;
+  await assert.rejects(client.rpc('dshgo.editor.call', { ...start, commit: '0'.repeat(40) }), { code: 'EDITOR_VERSION_MISMATCH' });
+  assert.equal(host.editor.snapshot().leases, 0);
+  const { instanceId } = await client.rpc('dshgo.editor.call', start);
+  assert.equal(host.editor.snapshot().leases, 1);
+  await host.editor.revoke(grant);
+  await until(() => client.events.some(e => e.event === 'dshgo.editor.closed' && e.data.instanceId === instanceId));
+  assert.equal(await capable(client), false);
+  await assert.rejects(client.rpc('dshgo.editor.call', start), { code: 'EDITOR_REFUSED' });
+  assert.equal(disposed, 1);
+  assert.equal((await command({ op: 'submit', key, input: { text: 'still here', clientMessageId: 'after' } })).accepted, true);
+});
 
 test('multi-host concurrent Hive across Remote tunnels (A -> B & C simultaneously) with allowedFeed fence and CLI', TIMEOUT, async t => {
   const undo = cleanup(t);
@@ -2030,7 +2140,7 @@ test('HostTunnel stops fail-closed on 4003 CONNECTION_REPLACED and terminal erro
   assert.equal(connects, 1, 'HostTunnel must not reconnect after 4003 CONNECTION_REPLACED');
 });
 
-test('HostTunnel local DSH proxy rejects path traversal, returns DSH_PROXY_ERROR on unreachable DSH, and clears stale stream cookie', TIMEOUT, async t => {
+test('HostTunnel local DSH proxy validates paths, refreshes cookies, bridges terminal input and reports DSH_PROXY_ERROR', TIMEOUT, async t => {
   const undo = cleanup(t);
   const mock = createMockRemoteServer();
   await mock.start();
@@ -2041,6 +2151,7 @@ test('HostTunnel local DSH proxy rejects path traversal, returns DSH_PROXY_ERROR
   let activeCookie = 'dsh-auth-local=cookie-1';
   let requireCookie = 'dsh-auth-local=cookie-1';
   const dshWsSockets = new Set();
+  const terminalFrames = [];
 
   const fakeDshServer = http.createServer((req, res) => {
     const u = new URL(req.url, 'http://127.0.0.1');
@@ -2071,6 +2182,10 @@ test('HostTunnel local DSH proxy rejects path traversal, returns DSH_PROXY_ERROR
     ws.once('close', () => dshWsSockets.delete(ws));
     ws.on('message', text => {
       const msg = JSON.parse(text);
+      if (msg.endpoint === 'terminal/attach' || msg.type === 'item') {
+        terminalFrames.push({ ws, msg });
+        return;
+      }
       if (msg.type === 'open') {
         ws.send(JSON.stringify({ type: 'item', streamId: msg.streamId, value: { refreshed: true, cookie: req.headers.cookie } }));
         ws.send(JSON.stringify({ type: 'end', streamId: msg.streamId }));
@@ -2157,6 +2272,50 @@ test('HostTunnel local DSH proxy rejects path traversal, returns DSH_PROXY_ERROR
   assert.equal(freshFrame.data.value.refreshed, true);
   assert.equal(freshFrame.data.value.cookie, 'dsh-auth-local=cookie-2');
   assert.equal(loginCount, 2);
+
+  await t.test('terminal/follow borrows a local attach and only acknowledges input once DSH accepts it', async () => {
+    const desc = await client.rpc('harness.transport.describe');
+    assert.ok(desc.capabilities.includes('harness.terminal.v1'));
+    const streamId = uuidV7();
+    const target = { agentId: 'session', id: 'pty', attachmentId: 'window' };
+    const input = (endpoint, args) => client.rpc('harness.remote.call', { endpoint, payload: { args: { ...target, ...args } } });
+    const follow = { streamId, endpoint: 'terminal/follow', payload: { args: target } };
+    await client.rpc('harness.remote.stream.open', follow);
+    await assert.rejects(client.rpc('harness.remote.stream.open', follow), { code: 'BAD_REQUEST' });
+    await assert.rejects(client.rpc('harness.remote.stream.open', { ...follow, streamId: uuidV7() }), { code: 'BAD_REQUEST' });
+    const { ws, msg } = await until(() => terminalFrames[0]);
+    assert.deepEqual(msg, {
+      type: 'open', streamId, endpoint: 'terminal/attach', payload: { args: { agentId: 'session', id: 'pty' } },
+    });
+    const send = value => ws.send(JSON.stringify({ type: 'item', streamId, value }));
+    const frames = () => client.events.filter(e => e.event === 'harness.remote.frame' && e.data.streamId === streamId);
+    send({ type: 'snapshot', writable: true, info: { id: 'pty' } });
+    assert.equal((await until(() => frames()[0])).data.value.info.controllerId, 'window');
+    for (const other of [{ agentId: 'other' }, { id: 'other' }, { attachmentId: 'other' }]) {
+      assert.equal((await input('terminal/write', { ...other, data: 'x' })).error.code, 'terminal/unavailable');
+    }
+
+    const write = input('terminal/write', { data: 'ls\r' });
+    assert.deepEqual((await until(() => terminalFrames[1])).msg.value, { type: 'write', sequence: 1, data: 'ls\r' });
+    send({ type: 'ack', sequence: 1 });
+    assert.equal((await write).ok, true);
+    const resize = input('terminal/resize', { cols: 90, rows: 30 });
+    assert.deepEqual((await until(() => terminalFrames[2])).msg.value, { type: 'resize', sequence: 2, cols: 90, rows: 30 });
+    send({ type: 'ack', sequence: 2, refusal: 'read-only' });
+    assert.equal((await resize).error.details.reason, 'read-only');
+    send({ type: 'state', writable: false, info: { id: 'pty' } });
+    assert.deepEqual((await until(() => frames()[1])).data.value, { type: 'state', writable: false, info: { id: 'pty' } });
+    assert.equal((await input('terminal/write', { data: 'x' })).error.code, 'terminal/control-unavailable');
+
+    send({ type: 'state', writable: true, info: { id: 'pty' } });
+    await until(() => frames()[2]);
+    const pending = input('terminal/write', { data: 'y' });
+    await until(() => terminalFrames[3]);
+    await client.rpc('harness.remote.stream.close', { streamId });
+    assert.equal((await pending).error.code, 'terminal/unavailable');
+    assert.equal((await input('terminal/write', { data: 'z' })).error.code, 'terminal/unavailable');
+    assert.equal(terminalFrames.length, 4);
+  });
 
   // 4. Unreachable local DSH returns DSH_PROXY_ERROR immediately (never hangs 65s)
   currentDshEndpoint = { port: closedPort, token: 'dsh-tok' };

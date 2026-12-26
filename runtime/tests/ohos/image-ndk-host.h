@@ -21,6 +21,7 @@ typedef struct {
   unsigned pack_error_call;
   Image_ErrorCode pack_error;
   bool truncate_packed_output;
+  bool pack_icc, transparent_pixel;
   Image_ErrorCode base_decode_error, output_decode_error, output_color_error;
   int base_color, output_color;
   int32_t base_format, output_format, base_alpha, output_alpha;

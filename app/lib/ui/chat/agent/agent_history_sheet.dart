@@ -65,6 +65,7 @@ class _AgentHistorySheetState extends ConsumerState<AgentHistorySheet> {
     final colors = DshColors.of(context);
     final list = ref.watch(agentSessionsProvider(null));
     final rows = ref.watch(agentSessionRowsProvider(null));
+    final canArchive = ref.watch(agentCanArchiveProvider);
     final Widget body;
     if (rows.isNotEmpty) {
       body = SingleChildScrollView(
@@ -82,6 +83,7 @@ class _AgentHistorySheetState extends ConsumerState<AgentHistorySheet> {
                 },
                 value: row.running ? const StatusDot(tone: StatusTone.busy, size: 7) : null,
                 onTap: () => widget.onPick(row.session),
+                onLongPress: canArchive && !row.running ? () => archiveAgentSession(context, row.session) : null,
               ),
           ],
         ),

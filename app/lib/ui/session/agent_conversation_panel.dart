@@ -63,6 +63,7 @@ import '../chat/turn_summary.dart' show FileChange, sessionChangesOf;
 import '../chat/usage_sheet.dart' show formatPercent, formatTokens;
 import '../chat/widgets/live_clock.dart';
 import '../common/fade_in.dart';
+import '../editor/editor_entry.dart';
 import '../features/feature_format.dart' show formatWhen;
 import '../common/list_page_row.dart';
 import '../common/page_hero.dart' show HeroStat;
@@ -810,6 +811,7 @@ class _Basics extends ConsumerWidget {
               title: l10n.botsTerminal,
               onTap: () => unawaited(openTerminal(context, ref, cwd: view.transcript.cwd ?? view.session?.cwd)),
             ),
+            if (view.backendId == 'codex' && view.conversationKey != null) const EditorEntry(),
             setting(
               key: const ValueKey('agent-overview-settings'),
               icon: AppIcons.settings,

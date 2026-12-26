@@ -10,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../update/checker.dart';
 import '../update/downloader.dart';
 import '../update/installer.dart';
+import '../update/macos_installer.dart';
 import '../update/privileged_installer.dart';
 import '../update/release.dart';
 import '../update/update_config.dart';
@@ -28,9 +29,18 @@ import 'root_state.dart' show localRootUnlockedProvider;
 
 // ── Seams (tests override these) ─────────────────────────────────────────────
 
+// Local Windows and HarmonyOS builds should not offer official releases.
+final appUpdatesEnabledProvider = Provider<bool>((ref) {
+  final os = ref.watch(operatingSystemProvider);
+  return os != 'windows' && os != 'ohos';
+});
 final updateHttpProvider = Provider<UpdateHttp>((ref) => IoUpdateHttp());
 final updateInstallerProvider = Provider<UpdateInstaller>(
-  (ref) => ref.watch(operatingSystemProvider) == 'windows' ? WindowsUpdateInstaller() : const ChannelUpdateInstaller(),
+  (ref) => switch (ref.watch(operatingSystemProvider)) {
+    'windows' => WindowsUpdateInstaller(),
+    'macos' => MacUpdateInstaller(),
+    _ => const ChannelUpdateInstaller(),
+  },
 );
 final privilegedInstallerProvider = Provider<PrivilegedInstaller>((ref) => const ChannelPrivilegedInstaller());
 final updateSourcesProvider = Provider<UpdateSources>((ref) => defaultUpdateSources());
@@ -122,7 +132,7 @@ class AppUpdateState {
   /// Whether this build has an in-app download and installation path.
   final bool installable;
 
-  /// Windows desktop updater (downloads `windows-x64` setup.exe/zip, no APK routes).
+  /// Desktop updater (Windows' setup.exe/zip, a Mac's dmg; no APK routes).
   final bool desktopInstaller;
 
   /// HarmonyOS checks the feed and offers a release page, never an APK.
@@ -363,6 +373,13 @@ class AppUpdateController extends Notifier<AppUpdateState> {
 
   @override
   AppUpdateState build() {
+    final current = AppVersion.tryParse(AppInfo.version) ?? const AppVersion(0, 0, 0);
+    if (!ref.watch(appUpdatesEnabledProvider)) {
+      // Ignore saved offers and preferences left by an earlier official install.
+      final ohos = _noticeOnly;
+      _loading = ohos ? _loadOhos(current) : Future.value();
+      return AppUpdateState(current: current, loaded: !ohos, installable: false, autoCheck: false);
+    }
     ref.onDispose(() => _cancel?.cancel());
     // The Root plugin went away: back to the normal installer, unless an
     // install is under way or still being verified (its result is kept).
@@ -372,14 +389,7 @@ class AppUpdateController extends Notifier<AppUpdateState> {
       }
     });
     _loading = _load();
-    if (_noticeOnly) {
-      return AppUpdateState(
-        current: AppVersion.tryParse(AppInfo.version) ?? const AppVersion(0, 0, 0),
-        installable: false,
-        noticeOnly: true,
-      );
-    }
-    return AppUpdateState(current: AppVersion.tryParse(AppInfo.version) ?? const AppVersion(0, 0, 0));
+    return AppUpdateState(current: current, installable: !_noticeOnly, noticeOnly: _noticeOnly);
   }
 
   /// Completes once preferences, the installed version and startup cleanup are ready.
@@ -393,7 +403,7 @@ class AppUpdateController extends Notifier<AppUpdateState> {
       return; // No preferences (widget tests): stay unloaded, nothing automatic.
     }
     if (_noticeOnly) {
-      await _loadNotice(prefs);
+      await _loadOhos(state.current, prefs: prefs);
       return;
     }
     InstalledApp? app;
@@ -575,8 +585,7 @@ class AppUpdateController extends Notifier<AppUpdateState> {
     );
   }
 
-  Future<void> _loadNotice(SharedPreferences prefs) async {
-    var current = state.current;
+  Future<void> _loadOhos(AppVersion current, {SharedPreferences? prefs}) async {
     try {
       // Device facts only: this does not start the usage statistics controller.
       final device = await const UsageDeviceChannel().read();
@@ -589,9 +598,14 @@ class AppUpdateController extends Notifier<AppUpdateState> {
             : version.name == current.name ? current : version;
       }
     } catch (_) {
-      // A device-facts failure does not disable checking the configured feed.
+      // Keep the compiled version when the bundle metadata is unavailable.
     }
     if (!ref.mounted) return;
+    if (prefs == null) {
+      // About still shows the installed HAP version when updates are disabled.
+      state = state.copyWith(loaded: true, current: current);
+      return;
+    }
     _prefs = prefs;
     ReleaseInfo? cached;
     try {
