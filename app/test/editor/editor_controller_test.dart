@@ -125,4 +125,30 @@ void main() {
     );
     expect((parent.rpc as WebRpc).calls, isEmpty);
   });
+
+  test('mismatched local workbench is rejected before acquiring a Host lease', () async {
+    final root = await Directory.systemTemp.createTemp('dsh-editor-assets-');
+    addTearDown(() => root.delete(recursive: true));
+    for (final path in const [
+      'editor/index.html',
+      'editor/boot.js',
+      'editor/guard/package.json',
+      'editor/guard/extension.js',
+      'vscode-web/out/vs/workbench/services/extensions/worker/webWorkerExtensionHostIframe.html',
+      'vscode-web/out/nls.messages.js',
+      'vscode-web/out/vs/workbench/workbench.web.main.internal.css',
+      'vscode-web/out/vs/editor/common/services/editorWebWorkerMain.js',
+      'vscode-web/out/vs/workbench/api/worker/extensionHostWorkerMain.js',
+      'vscode-web/out/vs/workbench/workbench.web.main.internal.js',
+    ]) {
+      final file = File('${root.path}/$path');
+      await file.parent.create(recursive: true);
+      await file.writeAsString('invalid editor asset');
+    }
+    await expectLater(
+      EditorWorkbench.start(parent, sessionKey: 'one', dataRoot: root),
+      throwsA(isA<EditorException>().having((e) => e.code, 'code', 'EDITOR_LOCAL_VERSION_MISMATCH')),
+    );
+    expect((parent.rpc as WebRpc).calls, isEmpty);
+  });
 }

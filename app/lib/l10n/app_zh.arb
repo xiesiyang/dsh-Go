@@ -4904,6 +4904,7 @@
   "codeEditorUnsupported": "主机未启用代码编辑器，请更新主机程序或检查配置。",
   "codeEditorRefused": "主机拒绝打开编辑器，请检查会话、工作区授权和远端安装。",
   "codeEditorVersion": "编辑器版本不匹配，请在两端安装配套版本。",
+  "codeEditorLocalVersion": "本机编辑器资源版本不一致，请重新构建或安装完整的 Windows 版本。",
   "codeEditorMissing": "编辑器组件缺失，请重新安装完整离线包。",
   "codeEditorRuntime": "未找到 WebView2 运行时，请使用离线安装包修复。",
   "codeEditorWindow": "无法创建编辑器窗口，请检查 WebView2 运行时。",

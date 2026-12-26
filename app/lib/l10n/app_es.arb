@@ -2337,6 +2337,7 @@
   "codeEditorUnsupported": "El editor no está habilitado en este host. Actualiza el software del host o revisa su configuración.",
   "codeEditorRefused": "El host ha rechazado la apertura del editor. Revisa la sesión, los permisos del espacio de trabajo y la instalación remota.",
   "codeEditorVersion": "Las versiones del editor no coinciden. Instala la misma versión en ambos equipos.",
+  "codeEditorLocalVersion": "Los recursos locales del editor no coinciden con esta compilación. Vuelve a compilar o reinstala el paquete completo para Windows.",
   "codeEditorMissing": "Faltan componentes del editor. Reinstala el paquete completo sin conexión.",
   "codeEditorRuntime": "No se encontró el entorno de ejecución de WebView2. Repáralo con el instalador sin conexión.",
   "codeEditorWindow": "No se pudo crear la ventana del editor. Comprueba el entorno de ejecución de WebView2.",

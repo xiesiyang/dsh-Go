@@ -32,6 +32,15 @@ $editorWeb = if ($env:DSH_EDITOR_WEB) { $env:DSH_EDITOR_WEB } else { Join-Path $
 if (-not (Test-Path -LiteralPath (Join-Path $editorWeb 'out') -PathType Container)) {
   throw "missing Code - OSS Web assets: $editorWeb"
 }
+$editorMain = Join-Path $editorWeb 'out/vs/workbench/workbench.web.main.internal.js'
+$editorMainHash = 'a4958f89fa9b9df6d1feaa9be3bd806fce5c28668e5e961139395bb3b651c8b6'
+if (-not (Test-Path -LiteralPath $editorMain -PathType Leaf)) {
+  throw "missing Code - OSS workbench entry: $editorMain"
+}
+$editorHash = (Get-FileHash -LiteralPath $editorMain -Algorithm SHA256).Hash.ToLowerInvariant()
+if ($editorHash -ne $editorMainHash) {
+  throw "Code - OSS workbench hash $editorHash is not the pinned $editorMainHash"
+}
 
 $pubspecMatch = Select-String -Path (Join-Path $app 'pubspec.yaml') -Pattern '^version:\s*([^\s+]+)(?:\+(\d+))?' | Select-Object -First 1
 if (-not $pubspecMatch) { throw 'version not found in app/pubspec.yaml' }
@@ -81,6 +90,14 @@ try {
   & (Join-Path $PSScriptRoot 'desktop/prepare-plugins.ps1') -Flutter $Flutter -App $app
   & $Flutter @buildArgs
   if ($LASTEXITCODE -ne 0) { throw 'flutter build windows failed' }
+  $builtEditorMain = Join-Path $release 'data/vscode-web/out/vs/workbench/workbench.web.main.internal.js'
+  if (-not (Test-Path -LiteralPath $builtEditorMain -PathType Leaf)) {
+    throw "missing bundled Code - OSS workbench entry: $builtEditorMain"
+  }
+  $builtEditorHash = (Get-FileHash -LiteralPath $builtEditorMain -Algorithm SHA256).Hash.ToLowerInvariant()
+  if ($builtEditorHash -ne $editorMainHash) {
+    throw "bundled Code - OSS workbench hash $builtEditorHash is not the pinned $editorMainHash"
+  }
 } finally { Pop-Location }
 
 $cache = Join-Path $repo 'tooling/.node-cache'

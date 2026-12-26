@@ -65,7 +65,7 @@ class EditorWorkbench {
       // Hashing the 50 MiB workbench must not compete with chat rendering.
       final digest = await Isolate.run(() => sha256.bind(main.openRead()).single);
       if (digest.toString() != _mainHash) {
-        throw const EditorException('EDITOR_VERSION_MISMATCH');
+        throw const EditorException('EDITOR_LOCAL_VERSION_MISMATCH');
       }
     } on FileSystemException {
       throw const EditorException('EDITOR_NOT_INSTALLED');

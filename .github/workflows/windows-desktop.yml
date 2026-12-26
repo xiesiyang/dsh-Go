@@ -101,6 +101,15 @@ jobs:
               throw "missing required bundle directory: $relative"
             }
           }
+          $editorMain = Join-Path $extract 'data/vscode-web/out/vs/workbench/workbench.web.main.internal.js'
+          $editorMainHash = 'a4958f89fa9b9df6d1feaa9be3bd806fce5c28668e5e961139395bb3b651c8b6'
+          if (-not (Test-Path -LiteralPath $editorMain -PathType Leaf)) {
+            throw "missing bundled Code - OSS workbench entry: $editorMain"
+          }
+          $actualEditorHash = (Get-FileHash -LiteralPath $editorMain -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actualEditorHash -ne $editorMainHash) {
+            throw "bundled Code - OSS workbench hash $actualEditorHash is not the pinned $editorMainHash"
+          }
 
           $forbidden = @(
             'data/flutter_assets/kernel_blob.bin',

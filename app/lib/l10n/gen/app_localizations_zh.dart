@@ -7720,6 +7720,9 @@ class L10nZh extends L10n {
   String get codeEditorVersion => '编辑器版本不匹配，请在两端安装配套版本。';
 
   @override
+  String get codeEditorLocalVersion => '本机编辑器资源版本不一致，请重新构建或安装完整的 Windows 版本。';
+
+  @override
   String get codeEditorMissing => '编辑器组件缺失，请重新安装完整离线包。';
 
   @override

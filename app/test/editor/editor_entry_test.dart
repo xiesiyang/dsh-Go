@@ -188,6 +188,7 @@ void main() {
     for (final (failure, message) in [
       (const EditorException('EDITOR_REFUSED'), appL10n.codeEditorRefused),
       (const EditorException('EDITOR_VERSION_MISMATCH'), appL10n.codeEditorVersion),
+      (const EditorException('EDITOR_LOCAL_VERSION_MISMATCH'), appL10n.codeEditorLocalVersion),
       (const EditorException('EDITOR_NOT_INSTALLED'), appL10n.codeEditorMissing),
       (const EditorException('EDITOR_RUNTIME_MISSING'), appL10n.codeEditorRuntime),
       (const EditorException('EDITOR_WINDOW_FAILED'), appL10n.codeEditorWindow),

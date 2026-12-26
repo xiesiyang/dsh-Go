@@ -8103,6 +8103,10 @@ class L10nEn extends L10n {
   String get codeEditorVersion => 'Editor versions differ. Install matching versions on both devices.';
 
   @override
+  String get codeEditorLocalVersion =>
+      'The local editor resources do not match this build. Rebuild or reinstall the complete Windows package.';
+
+  @override
   String get codeEditorMissing => 'Editor components are missing. Reinstall the full offline package.';
 
   @override

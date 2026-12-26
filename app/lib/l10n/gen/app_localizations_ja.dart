@@ -7731,6 +7731,9 @@ class L10nJa extends L10n {
   String get codeEditorVersion => 'エディターのバージョンが一致しません。両方の端末に同じバージョンをインストールしてください。';
 
   @override
+  String get codeEditorLocalVersion => 'ローカルのエディター リソースがこのビルドと一致しません。完全版の Windows パッケージを再ビルドまたは再インストールしてください。';
+
+  @override
   String get codeEditorMissing => 'エディターの構成要素が不足しています。完全版のオフラインパッケージを再インストールしてください。';
 
   @override

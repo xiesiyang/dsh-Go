@@ -7749,6 +7749,9 @@ class L10nKo extends L10n {
   String get codeEditorVersion => '편집기 버전이 일치하지 않습니다. 두 기기에 같은 버전을 설치하세요.';
 
   @override
+  String get codeEditorLocalVersion => '로컬 편집기 리소스가 이 빌드와 일치하지 않습니다. 전체 Windows 패키지를 다시 빌드하거나 설치하세요.';
+
+  @override
   String get codeEditorMissing => '편집기 구성 요소가 누락되었습니다. 전체 오프라인 패키지를 다시 설치하세요.';
 
   @override

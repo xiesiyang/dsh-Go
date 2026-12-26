@@ -14125,6 +14125,12 @@ abstract class L10n {
   /// **'编辑器版本不匹配，请在两端安装配套版本。'**
   String get codeEditorVersion;
 
+  /// No description provided for @codeEditorLocalVersion.
+  ///
+  /// In zh, this message translates to:
+  /// **'本机编辑器资源版本不一致，请重新构建或安装完整的 Windows 版本。'**
+  String get codeEditorLocalVersion;
+
   /// No description provided for @codeEditorMissing.
   ///
   /// In zh, this message translates to:

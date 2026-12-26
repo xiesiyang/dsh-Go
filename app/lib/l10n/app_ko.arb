@@ -2337,6 +2337,7 @@
   "codeEditorUnsupported": "이 호스트에서 편집기가 활성화되지 않았습니다. 호스트 소프트웨어를 업데이트하거나 설정을 확인하세요.",
   "codeEditorRefused": "호스트가 편집기 열기를 거부했습니다. 세션, 작업 영역 권한 및 원격 설치 상태를 확인하세요.",
   "codeEditorVersion": "편집기 버전이 일치하지 않습니다. 두 기기에 같은 버전을 설치하세요.",
+  "codeEditorLocalVersion": "로컬 편집기 리소스가 이 빌드와 일치하지 않습니다. 전체 Windows 패키지를 다시 빌드하거나 설치하세요.",
   "codeEditorMissing": "편집기 구성 요소가 누락되었습니다. 전체 오프라인 패키지를 다시 설치하세요.",
   "codeEditorRuntime": "WebView2 런타임을 찾을 수 없습니다. 오프라인 설치 프로그램으로 복구하세요.",
   "codeEditorWindow": "편집기 창을 만들 수 없습니다. WebView2 런타임을 확인하세요.",

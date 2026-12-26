@@ -8552,6 +8552,10 @@ class L10nRu extends L10n {
   String get codeEditorVersion => 'Версии редактора не совпадают. Установите одинаковые версии на обоих устройствах.';
 
   @override
+  String get codeEditorLocalVersion =>
+      'Локальные ресурсы редактора не соответствуют этой сборке. Пересоберите или переустановите полный пакет для Windows.';
+
+  @override
   String get codeEditorMissing => 'Отсутствуют компоненты редактора. Переустановите полный автономный пакет.';
 
   @override

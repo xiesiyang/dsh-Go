@@ -71,6 +71,7 @@ String _failure(L10n l10n, Object error) => switch (error is EditorException ? e
   'EDITOR_CLOSED' => l10n.codeEditorDisconnected,
   'EDITOR_REFUSED' => l10n.codeEditorRefused,
   'EDITOR_VERSION_MISMATCH' => l10n.codeEditorVersion,
+  'EDITOR_LOCAL_VERSION_MISMATCH' => l10n.codeEditorLocalVersion,
   'EDITOR_NOT_INSTALLED' => l10n.codeEditorMissing,
   'EDITOR_RUNTIME_MISSING' => l10n.codeEditorRuntime,
   'EDITOR_WINDOW_FAILED' => l10n.codeEditorWindow,

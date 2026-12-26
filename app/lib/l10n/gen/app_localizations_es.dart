@@ -8204,6 +8204,10 @@ class L10nEs extends L10n {
   String get codeEditorVersion => 'Las versiones del editor no coinciden. Instala la misma versión en ambos equipos.';
 
   @override
+  String get codeEditorLocalVersion =>
+      'Los recursos locales del editor no coinciden con esta compilación. Vuelve a compilar o reinstala el paquete completo para Windows.';
+
+  @override
   String get codeEditorMissing => 'Faltan componentes del editor. Reinstala el paquete completo sin conexión.';
 
   @override
