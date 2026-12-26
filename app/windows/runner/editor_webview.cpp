@@ -111,7 +111,12 @@ bool EditorWebView::CreateController(ICoreWebView2Environment* environment) {
 bool EditorWebView::Navigate(ICoreWebView2Controller* controller) {
   controller_ = controller;
   if (FAILED(controller_->get_CoreWebView2(&view_)) || !view_ ||
-      FAILED(controller_->put_Bounds(GetClientArea())) || !Configure()) return false;
+      FAILED(controller_->put_Bounds(GetClientArea())) ||
+      FAILED(controller_->put_IsVisible(TRUE)) || !Configure()) return false;
+
+  // WebView2 can create the renderer while its parent is hidden, but some
+  // runtimes never submit the first compositor frame in that state.
+  Show();
 
   // Only the first top-level document may load. Compare its navigation ID so
   // a later cancelled reload cannot complete or fail the original open call.
