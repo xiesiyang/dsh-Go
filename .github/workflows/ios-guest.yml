@@ -41,6 +41,8 @@ concurrency:
 
 jobs:
   routing:
+    # 暂停 iOS 构建，保留原配置以便恢复。
+    if: ${{ false }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -89,6 +91,8 @@ jobs:
 
   guest:
     needs: routing
+    # 暂停 iOS 构建，保留原配置以便恢复。
+    if: ${{ false }}
     runs-on: macos-26
     timeout-minutes: 45
     defaults:

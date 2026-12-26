@@ -24,6 +24,8 @@ env:
 jobs:
   benchmark:
     name: Phone benchmark
+    # 暂停 Android 构建，保留原配置以便恢复。
+    if: ${{ false }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:

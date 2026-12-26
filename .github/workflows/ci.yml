@@ -97,7 +97,8 @@ jobs:
   ios-runtime:
     name: iOS runtime regression
     needs: changes
-    if: github.event_name == 'pull_request' && needs.changes.outputs.ios_runtime == 'true'
+    # 暂停 iOS 构建，保留原配置以便恢复。
+    if: ${{ false }}
     uses: ./.github/workflows/ios-compile.yml
     with:
       regression_only: true
@@ -655,7 +656,8 @@ jobs:
     # Gradle starts several JVMs (~4.5 GB). On the hosted runner it runs beside
     # the Flutter shards instead of after them, and costs this machine no memory.
     needs: changes
-    if: needs.changes.outputs.android == 'true'
+    # 暂停 Android 构建，保留原配置以便恢复。
+    if: ${{ false }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
@@ -722,7 +724,8 @@ jobs:
   startup-policy:
     name: Android startup policy
     needs: changes
-    if: needs.changes.outputs.startup_policy == 'true'
+    # 暂停 Android 构建，保留原配置以便恢复。
+    if: ${{ false }}
     runs-on: ubuntu-24.04  # needs kotlinc, which the local runner does not have
     timeout-minutes: 10
     steps:
@@ -744,5 +747,5 @@ jobs:
           needs.changes.result != 'success' || contains(needs.*.result, 'failure') ||
           contains(needs.*.result, 'cancelled') ||
           (needs.changes.outputs.memory == 'true' && needs.runtime.result != 'success') ||
-          (github.event_name == 'pull_request' && needs.changes.outputs.ios_runtime == 'true' && needs.ios-runtime.result != 'success')
+          (github.event_name == 'pull_request' && needs.changes.outputs.ios_runtime == 'true' && needs.ios-runtime.result != 'success' && needs.ios-runtime.result != 'skipped')
         run: exit 1

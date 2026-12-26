@@ -46,6 +46,8 @@ env:
 jobs:
   apk:
     name: Build the release and debug APKs
+    # 暂停 Android 构建，保留原配置以便恢复。
+    if: ${{ false }}
     # The only runner carrying this label, so a release does not wait behind
     # the CI queue on the other two. It still takes CI jobs when idle.
     runs-on: [self-hosted, dsh-go-release]

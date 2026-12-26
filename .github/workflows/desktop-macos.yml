@@ -48,10 +48,8 @@ env:
 jobs:
   build:
     name: macOS desktop disk images
-    if: >
-      github.event_name != 'pull_request' ||
-      (github.event.pull_request.head.repo.full_name == github.repository &&
-       github.event.pull_request.draft == false)
+    # 暂停 macOS 构建，仅保留 Windows 桌面和鸿蒙构建。
+    if: ${{ false }}
     runs-on: macos-26
     timeout-minutes: 60
     steps:

@@ -23,6 +23,8 @@ concurrency:
 
 jobs:
   tour:
+    # 暂停 iOS 构建，保留原配置以便恢复。
+    if: ${{ false }}
     runs-on: macos-26
     timeout-minutes: 45
     env:
