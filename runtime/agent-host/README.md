@@ -40,6 +40,28 @@ dsh-go-agents stop     # 结束它和它管理的 agent
 自定义后端配置保存在 host 数据目录，重启后保留。各 CLI 的登录凭据仍由
 对应 CLI 自己保存，`--data` 不改变它们的凭据目录；host 重启不会自动重新登录。
 
+### 远程编辑器
+
+主机启动时会读取数据目录中的 `editor.json`。默认文件是
+`~/.dsh-go/agents/editor.json`，使用自定义 `--data` 时跟随该目录。格式只有一个
+绝对路径字段：
+
+```json
+{ "rehRoot": "/opt/dsh-go/vscode-reh-linux-x64" }
+```
+
+`rehRoot` 必须是包含 `node`、`out/server-main.js` 和 `product.json` 的 Code - OSS
+Remote Extension Host 目录，`product.json` 中的 `commit` 必须是有效的 40 位提交值。
+建议将配置文件设为 `0600`，并让目录仅由账号所有者可写。文件不存在时编辑器保持关闭。
+JSON、路径、文件或版本校验失败时只关闭编辑器能力，普通 Agent Host、聊天和 Relay
+仍会启动。`dsh-go-agents editor status` 可以查看脱敏状态，`--json` 输出配置路径、REH
+路径、commit、启用状态和失败原因，不包含令牌、账号或工作区路径。
+
+编辑器能力只通过已经经过 `ds-harness-remote` Relay、账号校验和 Noise 身份认证的连接
+提供。账号内所有这类已登录客户端都会自动获得编辑器授权，因此 Relay 账号本身应按可
+编辑该主机上的工作区来管理。Web 前端提交的 commit 与 REH 不一致时，仍由现有
+`EDITOR_VERSION_MISMATCH` 错误拒绝请求。
+
 ## 连接
 
 访问启动 URL 会返回 303，并设置 HttpOnly cookie `dsh-go-agents-auth`。

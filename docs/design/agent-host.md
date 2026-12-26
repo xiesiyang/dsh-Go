@@ -53,6 +53,20 @@ App 自带主机的全部文件（`runtime/agent-host` 就是一个 Flutter 资�
 
 **两台手机版本不同**：只升不降。旧 App 连到新主机时保留新的，靠协议的向后兼容工作。
 
+### 远程编辑器
+
+发布版 Agent Host 可从数据目录的 `editor.json` 启用 Code - OSS Remote Extension Host。
+默认路径是 `~/.dsh-go/agents/editor.json`，`--data` 会改变它。配置格式为
+`{"rehRoot":"/opt/dsh-go/vscode-reh-linux-x64"}`。主机要求路径为绝对路径，并检查目录、
+`node`、`out/server-main.js`、`product.json` 以及其中的 40 位 Code - OSS `commit`。
+缺少配置或校验失败只关闭编辑器能力，不影响普通 Agent Host、聊天和 Relay。配置文件建议
+使用 `0600` 权限，主机不会下载、修复或替换 REH。
+
+编辑器只绑定在 Relay 传输上。连接必须先通过 Relay、账号校验和 Noise 身份认证，账号内
+所有已登录客户端自动授权。这个策略意味着账号成员都可以打开该主机上 Codex 会话的工作区，
+所以账号权限等同于编辑器权限。Web 前端与 REH 的 commit 不一致时，现有
+`EDITOR_VERSION_MISMATCH` 检查仍会拒绝请求。RTC、WebSocket 和 HTTP 旁路不会声明编辑器能力。
+
 ## 活着
 
 `run.mjs` 启动主机进程并看着它：

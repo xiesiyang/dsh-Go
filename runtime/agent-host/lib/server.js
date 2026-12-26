@@ -6,6 +6,7 @@ import { createServer } from 'node:http';
 import { createDiagnosticLog } from './diagnostic-log.js';
 import { createDsh } from './dsh.js';
 import { createWebHive } from './web-hive.js';
+import { loadEditorConfig } from './editor/config.js';
 import { createEditorManager } from './editor/manager.js';
 import { Gateway } from './gateway/gateway.js';
 import { RemoteManager } from './remote/manager.js';
@@ -68,6 +69,14 @@ export async function startAgentHost({ host = '127.0.0.1', port = 0, dataRoot = 
       return cookie.startsWith(`${COOKIE}=`) && matches(cookie.slice(COOKIE.length + 1));
     });
   const diagnosticLog = createDiagnosticLog(dataRoot, logger);
+  const automaticEditor = editorOptions === undefined;
+  const editorConfig = automaticEditor ? loadEditorConfig(dataRoot) : undefined;
+  if (automaticEditor && editorConfig && !editorConfig.enabled && editorConfig.reason !== 'not-configured') {
+    diagnosticLog.warn(`editor: disabled (${editorConfig.reason})`);
+  }
+  const configuredEditor = automaticEditor && editorConfig?.enabled
+    ? { rehRoot: editorConfig.rehRoot, authorize: () => true }
+    : editorOptions;
   const cliEnv = new CliEnvironmentManager();
   const webHive = createWebHive(dataRoot);
   const hub = new AgentHub({ dataRoot, logger: diagnosticLog, appVersion: VERSION, mcpServers: dshMcpServers, peers: [webHive.driver], cliEnv, ...hubOptions });
@@ -235,7 +244,14 @@ export async function startAgentHost({ host = '127.0.0.1', port = 0, dataRoot = 
       // DSH_GO_GATEWAY_HOST: where the gateway listens (default every interface); 127.0.0.1 for runs that must not meet a firewall.
       ...process.env.DSH_GO_GATEWAY_HOST ? { listen: { host: process.env.DSH_GO_GATEWAY_HOST } } : {}, ...gatewayOptions,
     });
-    if (editorOptions) editor = createEditorManager({ ...editorOptions, hub, logger: diagnosticLog });
+    if (configuredEditor) {
+      try {
+        editor = createEditorManager({ ...configuredEditor, hub, logger: diagnosticLog });
+      } catch (failure) {
+        if (!automaticEditor) throw failure;
+        diagnosticLog.warn(`editor: disabled (${failure?.code ?? 'invalid-reh'})`);
+      }
+    }
     remote = new RemoteManager({
       dataRoot, hub, gateway, dsh, version: VERSION, logger: diagnosticLog, ...remoteOptions,
       bindEditor: editor?.bindEditor,

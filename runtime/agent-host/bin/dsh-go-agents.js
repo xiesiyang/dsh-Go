@@ -4,6 +4,7 @@ import { parseArgs } from 'node:util';
 import { cleanAgentDiagnostic } from '../lib/agents/diagnostics.js';
 import { createDsh } from '../lib/dsh.js';
 import { desktopHive } from '../lib/desktop-hive.js';
+import { loadEditorConfig } from '../lib/editor/config.js';
 import { fingerprint, parseLink } from '../lib/gateway/gateway.js';
 import { DEFAULT_DATA_ROOT, findHost } from '../lib/instance.js';
 import { startAgentHost, VERSION } from '../lib/server.js';
@@ -26,7 +27,8 @@ const USAGE = `usage: dsh-go-agents <command> [--data <dir>]
   devices            list paired devices [--json]
   remote             status | login [--server <url>] [--email <e> --password <p>] [--provider <id>] |
                      pair [--server <url>] | confirm <code> | hosts | connect <hostId> |
-                     disconnect [<hostId>] | logout [--json]`;
+                     disconnect [<hostId>] | logout [--json]
+  editor             status [--json]`;
 // What the runner goes by (lib/service/run.mjs).
 const ALREADY_RUNNING = 3, RESTART = 75;
 const log = message => console.error(cleanAgentDiagnostic(String(message)));
@@ -100,6 +102,27 @@ const commands = {
     const running = await findHost(dataRoot);
     console.log(running ? `running: ${running.url} (pid ${running.pid}, version ${running.version})` : 'not running');
     if (!running) process.exitCode = 1;
+  },
+
+  async editor({ dataRoot, rest, json }) {
+    if (rest.length > 1 || (rest[0] !== undefined && rest[0] !== 'status')) throw new Error(USAGE);
+    const state = loadEditorConfig(dataRoot ?? DEFAULT_DATA_ROOT);
+    const output = {
+      configPath: state.configPath,
+      rehRoot: state.rehRoot,
+      commit: state.commit,
+      enabled: state.enabled,
+      reason: state.reason,
+    };
+    if (json) console.log(JSON.stringify(output));
+    else {
+      console.log(`config: ${output.configPath}`);
+      console.log(`rehRoot: ${output.rehRoot ?? 'not configured'}`);
+      console.log(`commit: ${output.commit ?? 'unknown'}`);
+      console.log(`enabled: ${output.enabled ? 'yes' : 'no'}`);
+      if (output.reason) console.log(`reason: ${output.reason}`);
+    }
+    if (!state.enabled && state.reason !== 'not-configured') process.exitCode = 1;
   },
 
   async stop({ dataRoot }) {
@@ -268,7 +291,7 @@ const commands = {
   },
 };
 
-const MAX_POSITIONALS = { autostart: 1, 'desktop-hive': 2, join: 1, relay: 2, remote: 2 };
+const MAX_POSITIONALS = { autostart: 1, 'desktop-hive': 2, join: 1, relay: 2, remote: 2, editor: 1 };
 
 try {
   const { values, positionals: [command, ...rest] } = parseArgs({
