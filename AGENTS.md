@@ -40,3 +40,7 @@ dsh-Go：Flutter UI + Dart 客户端 + 补丁 DSH 引擎；Android(PRoot/Kotlin)
 ## 技能
 
 [pr](.agents/skills/pr/SKILL.md) · [review](.agents/skills/review/SKILL.md) · [flutter-motion](.agents/skills/flutter-motion/SKILL.md) · [bug](.agents/skills/bug/SKILL.md) · [audit](.agents/skills/audit/SKILL.md) · [vuln-check](.agents/skills/vuln-check/SKILL.md)（`CLAUDE.md` 软链指向此文件）
+
+## GitHub CLI
+
+执行 `gh` 前先加载代理配置 `source "$HOME/.config/zsh/proxy.zsh"`。用户曾写作 `~/.config/zshh/proxy.zsh`，该路径不存在。
