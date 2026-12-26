@@ -31,7 +31,7 @@ class EditorException implements Exception {
   String toString() => 'EditorException($code)';
 }
 
-/// One editor lease on an already authenticated Relay. A replacement Host
+/// One editor lease on an already authenticated Relay or LAN connection. A replacement Host
 /// connection requires a new lease; no socket or pending write is replayed.
 class EditorSession {
   EditorSession._(this._session, this._instanceId, this.folder, this._token, this._origin, this._path, this._server)
@@ -71,7 +71,7 @@ class EditorSession {
     required String commit,
   }) async {
     if (session.isClosed) throw const EditorException('CONNECTION_NOT_FOUND');
-    if (session.transport != 'relay' ||
+    if ((session.transport != 'relay' && session.transport != 'lan') ||
         !session.capabilities.contains('dshgo.editor.v1') ||
         _upgradeSocket is! _LimitedUpgrade) {
       throw const EditorException('FEATURE_NOT_SUPPORTED');

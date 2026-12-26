@@ -900,7 +900,10 @@ export class HostTunnel extends EventEmitter {
       }
       const reply = conn.noise.writeHandshake(Buffer.alloc(0));
       // The embedder must authorize this exact peer, not just the account.
-      if (this.#bindEditor && conn.selectedTransport === 'relay' && !conn.viaRtc) {
+      // Keep the editor on the account Relay or an authenticated LAN DataChannel.
+      const editorTransport = conn.selectedTransport === 'relay'
+        || (conn.selectedTransport === 'lan' && conn.viaRtc);
+      if (this.#bindEditor && editorTransport) {
         conn.editor = this.#bindEditor({
           clientDeviceId: conn.clientDeviceId, identityKey: toBase64Url(conn.expectedClientKey),
           connectionId: conn.connectionId, signal: conn.abort.signal,

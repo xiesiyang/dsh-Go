@@ -166,7 +166,10 @@ void main() {
 
   testWidgets('tracks transport, capabilities, RPC closure and link state', (tester) async {
     await pump(tester);
-    carrier.replace(_session(transport: 'direct'));
+    carrier.replace(_session(transport: 'lan'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<ListPageRow>(row).onTap, isNotNull);
+    carrier.replace(_session(transport: 'p2p'));
     await tester.pumpAndSettle();
     disabled(tester, appL10n.codeEditorRelay);
     carrier.replace(_session(supported: false));

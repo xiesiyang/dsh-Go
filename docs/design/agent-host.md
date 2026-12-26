@@ -62,10 +62,10 @@ App 自带主机的全部文件（`runtime/agent-host` 就是一个 Flutter 资�
 缺少配置或校验失败只关闭编辑器能力，不影响普通 Agent Host、聊天和 Relay。配置文件建议
 使用 `0600` 权限，主机不会下载、修复或替换 REH。
 
-编辑器只绑定在 Relay 传输上。连接必须先通过 Relay、账号校验和 Noise 身份认证，账号内
-所有已登录客户端自动授权。这个策略意味着账号成员都可以打开该主机上 Codex 会话的工作区，
+编辑器绑定在 Relay 或 LAN 传输上。连接必须先通过账号校验和 Noise 身份认证，账号内所有已登录
+客户端自动授权。这个策略意味着账号成员都可以打开该主机上 Codex 会话的工作区，
 所以账号权限等同于编辑器权限。Web 前端与 REH 的 commit 不一致时，现有
-`EDITOR_VERSION_MISMATCH` 检查仍会拒绝请求。RTC、WebSocket 和 HTTP 旁路不会声明编辑器能力。
+`EDITOR_VERSION_MISMATCH` 检查仍会拒绝请求。P2P、TURN、WebSocket 和 HTTP 旁路不会声明编辑器能力。
 
 ## 活着
 

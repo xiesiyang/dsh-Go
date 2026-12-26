@@ -129,13 +129,14 @@ void main() {
     return editor;
   }
 
-  test('rejects non-Relay, old, closed and unsafe origins before making any RPC', () async {
-    for (final host in [
-      RemoteHostSession(rpc: rpc, capabilities: []),
-      RemoteHostSession(rpc: rpc, capabilities: session.capabilities, transport: 'lan'),
-    ]) {
-      await expectLater(open(host: host), throwsA(_error('FEATURE_NOT_SUPPORTED')));
-    }
+  test('accepts LAN and rejects unsupported, closed and unsafe sessions', () async {
+    final lan = await open(host: RemoteHostSession(rpc: rpc, capabilities: session.capabilities, transport: 'lan'));
+    await lan.close();
+    rpc.calls.clear();
+    await expectLater(
+      open(host: RemoteHostSession(rpc: rpc, capabilities: [])),
+      throwsA(_error('FEATURE_NOT_SUPPORTED')),
+    );
     for (final origin in [
       'https://127.0.0.1:3000',
       'http://example.org',

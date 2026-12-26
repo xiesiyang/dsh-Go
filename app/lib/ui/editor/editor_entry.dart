@@ -138,7 +138,7 @@ class _EditorEntryState extends ConsumerState<EditorEntry> {
       hint = l10n.codeEditorRelay;
     } else if (!view.connected || session == null) {
       hint = l10n.codeEditorOffline;
-    } else if (session.transport != 'relay') {
+    } else if (session.transport != 'relay' && session.transport != 'lan') {
       hint = l10n.codeEditorRelay;
     } else if (!session.capabilities.contains('dshgo.editor.v1')) {
       hint = l10n.codeEditorUnsupported;
