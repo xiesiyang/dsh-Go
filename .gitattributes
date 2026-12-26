@@ -1,3 +1,6 @@
 # Nested patches are applied to upstream sources byte for byte; never convert their line endings.
 tooling/ios/phone-self-runner/*.patch -text
 runtime/tawcroot/*.diff -text
+
+# The Code - OSS Web snapshot is hashed and packaged byte for byte.
+vscode-web/** -text
