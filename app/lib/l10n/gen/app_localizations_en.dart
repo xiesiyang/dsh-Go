@@ -38643,6 +38643,12 @@ class L10nEn extends L10n {
   String get viewShareSaveImage => 'Save image';
 
   @override
+  String get viewShareCopyImage => 'Copy image';
+
+  @override
+  String get viewShareCopyFailed => 'Couldn’t copy image. Try again.';
+
+  @override
   String viewScheduleHoursAhead(int count) {
     String _temp0 = intl.Intl.pluralLogic(count, locale: localeName, other: '$count h', one: '1 h');
     return 'In $_temp0';

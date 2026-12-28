@@ -37038,6 +37038,12 @@ class L10nKo extends L10n {
   String get viewShareSaveImage => '이미지 저장';
 
   @override
+  String get viewShareCopyImage => '이미지 복사';
+
+  @override
+  String get viewShareCopyFailed => '이미지를 복사하지 못했어요. 다시 시도해 주세요.';
+
+  @override
   String viewScheduleHoursAhead(int count) {
     return '$count시간 후';
   }

@@ -11185,6 +11185,8 @@
   "viewShareModelSteps": "Model and steps",
   "viewShareImagePreview": "Share image preview",
   "viewShareSaveImage": "Save image",
+  "viewShareCopyImage": "Copy image",
+  "viewShareCopyFailed": "Couldn’t copy image. Try again.",
   "viewScheduleHoursAhead": "In {count, plural, =1{1 h} other{{count} h}}",
   "viewScheduleHoursOverdue": "{count, plural, =1{1 h} other{{count} h}} overdue",
   "viewScheduleMinutesAhead": "In {count, plural, =1{1 min} other{{count} min}}",

@@ -11185,6 +11185,8 @@
   "viewShareModelSteps": "Modelo y pasos",
   "viewShareImagePreview": "Vista previa de imagen compartida",
   "viewShareSaveImage": "Guardar imagen",
+  "viewShareCopyImage": "Copiar imagen",
+  "viewShareCopyFailed": "No se pudo copiar la imagen. Inténtalo de nuevo.",
   "viewScheduleHoursAhead": "En {count, plural, one{1 h} other{{count} h}}",
   "viewScheduleHoursOverdue": "{count, plural, one{1 h} other{{count} h}} de retraso",
   "viewScheduleMinutesAhead": "En {count, plural, one{1 min} other{{count} min}}",

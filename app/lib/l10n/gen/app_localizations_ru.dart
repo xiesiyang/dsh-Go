@@ -40328,6 +40328,12 @@ class L10nRu extends L10n {
   String get viewShareSaveImage => 'Сохранить изображение';
 
   @override
+  String get viewShareCopyImage => 'Копировать изображение';
+
+  @override
+  String get viewShareCopyFailed => 'Не удалось скопировать изображение. Попробуйте снова.';
+
+  @override
   String viewScheduleHoursAhead(int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,

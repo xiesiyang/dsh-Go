@@ -334,6 +334,8 @@
   "viewShareModelSteps": "Модель и шаги",
   "viewShareImagePreview": "Предпросмотр изображения",
   "viewShareSaveImage": "Сохранить изображение",
+  "viewShareCopyImage": "Копировать изображение",
+  "viewShareCopyFailed": "Не удалось скопировать изображение. Попробуйте снова.",
   "viewScheduleHoursAhead": "Через {count, plural, one{{count} ч} few{{count} ч} many{{count} ч} other{{count} ч}}",
   "viewScheduleHoursOverdue": "Просрочено на {count, plural, one{{count} ч} few{{count} ч} many{{count} ч} other{{count} ч}}",
   "viewScheduleMinutesAhead": "Через {count, plural, one{{count} мин} few{{count} мин} many{{count} мин} other{{count} мин}}",

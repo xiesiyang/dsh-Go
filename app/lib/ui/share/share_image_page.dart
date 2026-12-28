@@ -1,5 +1,5 @@
 // 「图片」 (晒成果): the share card with its template and two toggles, then the
-// Android share sheet or the photo album. A page of the share panel (and of the
+// share sheet, Windows clipboard or photo album. A page of the share panel (and of the
 // plugin share sheet), and the parts other share pages reuse: the card preview,
 // the toggle capsule, the two-button bar.
 //
@@ -7,7 +7,7 @@
 //   ( 浅色 │ 深色 │ 纸张 │ 玻璃 │ 卡片 )
 //   (✓ 提问) (✓ 模型与过程)
 //   [ card ]
-//   [ 保存图片 ] [ 分享 ]
+//   [ 保存图片 ] [ 分享 / 复制图片 ]
 
 import 'dart:async';
 
@@ -15,6 +15,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../clipboard/image_clipboard_provider.dart';
 import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../state/artifacts.dart' show saveWindowDismissed;
@@ -75,7 +76,7 @@ class ShareCardStyle extends ChangeNotifier {
   );
 }
 
-enum _Busy { sharing, saving }
+enum _ImageAction { sharing, saving, copying }
 
 /// The image page: [content] as a card, its template and toggles, then
 /// 「保存图片」 / 「分享」. [linkText] rides along with the image to apps that
@@ -104,10 +105,10 @@ class _ShareImagePageState extends ConsumerState<ShareImagePage> {
   late ShareContent _content = widget.content;
   // Pin messages, resolved theme and toggles until the export finishes.
   ShareCard? _exportCard;
-  _Busy? _busy;
-  bool _saved = false;
+  _ImageAction? _busy;
+  _ImageAction? _done;
   String? _error;
-  Timer? _savedReset;
+  Timer? _doneReset;
 
   @override
   void initState() {
@@ -128,18 +129,21 @@ class _ShareImagePageState extends ConsumerState<ShareImagePage> {
   void dispose() {
     _style.removeListener(_restyle);
     if (widget.style == null) _style.dispose();
-    _savedReset?.cancel();
+    _doneReset?.cancel();
     super.dispose();
   }
 
   void _restyle() => setState(() {});
 
-  Future<void> _run(_Busy busy) async {
+  Future<void> _run(_ImageAction action) async {
     final l10n = context.l10n;
     if (_busy != null) return;
     final exporter = ref.read(shareExporterProvider);
+    final clipboard = ref.read(imageClipboardProvider);
+    _doneReset?.cancel();
     setState(() {
-      _busy = busy;
+      _busy = action;
+      _done = null;
       _exportCard = _style.card(context, _content);
       _error = null;
     });
@@ -148,35 +152,39 @@ class _ShareImagePageState extends ConsumerState<ShareImagePage> {
     try {
       await settleShareCard(context, _exportCard!.content);
       final png = await captureShareCard(_cardKey);
-      if (busy == _Busy.sharing) {
-        final file = await exporter.write(png);
-        await exporter.share(file, text: widget.linkText);
-      } else {
-        await exporter.save(png);
+      switch (action) {
+        case _ImageAction.copying:
+          await clipboard.copy(png);
+        case _ImageAction.sharing:
+          final file = await exporter.write(png);
+          await exporter.share(file, text: widget.linkText);
+        case _ImageAction.saving:
+          await exporter.save(png);
       }
       if (mounted) ref.read(usageStatsProvider.notifier).count(UsageCount.share);
     } on PlatformException catch (e) {
-      dismissed = busy == _Busy.saving && saveWindowDismissed(e);
+      dismissed = action == _ImageAction.saving && saveWindowDismissed(e);
       if (!dismissed) {
-        error = busy == _Busy.saving
-            ? (e.code == 'permission' ? l10n.viewShareNoPermission : l10n.commonSaveFailedRetry)
-            : l10n.viewShareOpenFailed;
+        error = switch (action) {
+          _ImageAction.saving => e.code == 'permission' ? l10n.viewShareNoPermission : l10n.commonSaveFailedRetry,
+          _ImageAction.sharing => l10n.viewShareOpenFailed,
+          _ImageAction.copying => l10n.viewShareCopyFailed,
+        };
       }
     } catch (_) {
-      error = l10n.viewShareImageFailed;
+      error = action == _ImageAction.copying ? l10n.viewShareCopyFailed : l10n.viewShareImageFailed;
     }
     if (!mounted) return;
     setState(() {
       _busy = null;
       _exportCard = null;
       _error = error;
-      _saved = busy == _Busy.saving && error == null && !dismissed;
+      if (action != _ImageAction.sharing && error == null && !dismissed) _done = action;
     });
-    if (_saved) {
+    if (_done != null) {
       Feel.tap();
-      _savedReset?.cancel();
-      _savedReset = Timer(const Duration(milliseconds: 2400), () {
-        if (mounted) setState(() => _saved = false);
+      _doneReset = Timer(const Duration(milliseconds: 2400), () {
+        if (mounted) setState(() => _done = null);
       });
     }
   }
@@ -184,6 +192,8 @@ class _ShareImagePageState extends ConsumerState<ShareImagePage> {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
+    final copy = ref.watch(imageClipboardProvider).supported;
+    final copied = _done == _ImageAction.copying;
     final card = _exportCard ?? _style.card(context, _content);
     final content = card.content;
     final style = _style;
@@ -215,13 +225,15 @@ class _ShareImagePageState extends ConsumerState<ShareImagePage> {
       error: _error,
       child: ShareActionBar(
         busy: switch (_busy) {
-          _Busy.saving => ShareActionBusy.saving,
-          _Busy.sharing => ShareActionBusy.sharing,
+          _ImageAction.saving => ShareActionBusy.saving,
+          _ImageAction.sharing || _ImageAction.copying => ShareActionBusy.sharing,
           null => null,
         },
-        saved: _saved,
-        onSave: () => _run(_Busy.saving),
-        onShare: () => _run(_Busy.sharing),
+        saved: _done == _ImageAction.saving,
+        onSave: () => _run(_ImageAction.saving),
+        onShare: () => _run(copy ? _ImageAction.copying : _ImageAction.sharing),
+        shareLabel: copy ? (copied ? l10n.commonCopied : l10n.viewShareCopyImage) : null,
+        shareIcon: copy ? (copied ? AppIcons.done : AppIcons.copy) : AppIcons.share,
       ),
     );
     return SharePageLayout(title: l10n.viewShareAsImage, top: choices, preview: preview, bottom: actions);
@@ -515,6 +527,8 @@ class ShareActionBar extends StatelessWidget {
     this.busy,
     this.saved = false,
     this.saveLabel,
+    this.shareLabel,
+    this.shareIcon = AppIcons.share,
     this.saveKey = const ValueKey('share-save'),
     this.shareKey = const ValueKey('share-send'),
   });
@@ -529,6 +543,8 @@ class ShareActionBar extends StatelessWidget {
   /// Just saved: 「已保存」 with a check for a moment.
   final bool saved;
   final String? saveLabel;
+  final String? shareLabel;
+  final IconData shareIcon;
   final Key saveKey;
   final Key shareKey;
 
@@ -567,8 +583,8 @@ class ShareActionBar extends StatelessWidget {
             key: shareKey,
             style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(height)),
             onPressed: idle ? onShare : null,
-            icon: icon(AppIcons.share, busy == ShareActionBusy.sharing, scheme.onPrimary),
-            label: label(l10n.commonShare),
+            icon: icon(shareIcon, busy == ShareActionBusy.sharing, scheme.onPrimary),
+            label: label(shareLabel ?? l10n.commonShare),
           ),
         ),
       ],

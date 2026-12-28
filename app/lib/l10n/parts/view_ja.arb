@@ -334,6 +334,8 @@
   "viewShareModelSteps": "モデルと手順",
   "viewShareImagePreview": "共有画像プレビュー",
   "viewShareSaveImage": "画像を保存",
+  "viewShareCopyImage": "画像をコピー",
+  "viewShareCopyFailed": "画像をコピーできませんでした。もう一度お試しください",
   "viewScheduleHoursAhead": "{count}時間後",
   "viewScheduleHoursOverdue": "{count}時間超過",
   "viewScheduleMinutesAhead": "{count}分後",

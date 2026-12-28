@@ -1065,6 +1065,8 @@
   "viewShareModelSteps": "模型与过程",
   "viewShareImagePreview": "分享图片预览",
   "viewShareSaveImage": "保存图片",
+  "viewShareCopyImage": "复制图片",
+  "viewShareCopyFailed": "没能复制图片",
   "viewScheduleHoursAhead": "{count} 小时后",
   "@viewScheduleHoursAhead": {
     "placeholders": {

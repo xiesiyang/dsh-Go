@@ -67235,6 +67235,18 @@ abstract class L10n {
   /// **'保存图片'**
   String get viewShareSaveImage;
 
+  /// No description provided for @viewShareCopyImage.
+  ///
+  /// In zh, this message translates to:
+  /// **'复制图片'**
+  String get viewShareCopyImage;
+
+  /// No description provided for @viewShareCopyFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'没能复制图片'**
+  String get viewShareCopyFailed;
+
   /// No description provided for @viewScheduleHoursAhead.
   ///
   /// In zh, this message translates to:

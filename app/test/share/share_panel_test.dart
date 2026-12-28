@@ -11,6 +11,8 @@ import 'dart:io';
 import 'dart:math';
 import 'dart:ui' as ui;
 
+import 'package:dsh_app/clipboard/image_clipboard.dart';
+import 'package:dsh_app/clipboard/image_clipboard_provider.dart';
 import 'package:dsh_app/runtime/runtime_state.dart';
 import 'package:dsh_app/share_code/conversation_share.dart';
 import 'package:dsh_app/share_code/share_codec.dart';
@@ -137,6 +139,20 @@ class _Links implements ConversationLinkMaker {
   Duration get undoWindow => const Duration(seconds: 4);
 }
 
+class _Clipboard implements ImageClipboard {
+  @override
+  bool get supported => true;
+
+  final copied = <Uint8List>[];
+  Object? error;
+
+  @override
+  Future<void> copy(Uint8List png) async {
+    if (error case final failure?) throw failure;
+    copied.add(png);
+  }
+}
+
 /// A conversation with a durable log (todos, goals, times of notices).
 class _Chat extends FakeChatController {
   _Chat(super.sessionId, super.initial, this.log);
@@ -187,6 +203,7 @@ Future<_Panel> _open(
   Size? size,
   String? operatingSystem,
   _Chat? controller,
+  ImageClipboard clipboard = const UnsupportedImageClipboard(),
   bool settle = true,
 }) async {
   await tester.runAsync(loadTestFonts);
@@ -240,6 +257,7 @@ Future<_Panel> _open(
         localConnectionProvider.overrideWith(NoLocalEngine.new),
         localRuntimeProvider.overrideWith(StaticRuntime.new),
         shareExporterProvider.overrideWithValue(panel.exporter),
+        imageClipboardProvider.overrideWithValue(clipboard),
         conversationOutProvider.overrideWithValue(panel.out),
         conversationLinkMakerProvider.overrideWithValue(links ? panel.links : null),
         chatProvider.overrideWith2((id) => controller ?? _Chat(id, chat, state == null ? const [] : fixtureEvents)),
@@ -995,6 +1013,36 @@ void main() {
     await tester.pump(const Duration(seconds: 3));
     await tester.pumpAndSettle();
     expect(find.text('保存图片'), findsOneWidget);
+  });
+
+  testWidgets('图片: Windows copies the card instead of sharing', (tester) async {
+    final clipboard = _Clipboard();
+    final panel = await _open(tester, clipboard: clipboard);
+    await _key(tester, 'share-to-image');
+    expect(find.text('复制图片'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('share-send')));
+    await _settle(tester);
+    expect(clipboard.copied, hasLength(1));
+    expect(clipboard.copied.single.sublist(0, 8), [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]);
+    expect(panel.exporter.shared, isEmpty);
+    expect(panel.exporter.shareCacheWrites, 0, reason: 'copying does not use the share cache');
+    expect(find.text('已复制'), findsOneWidget);
+
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
+    expect(find.text('复制图片'), findsOneWidget);
+  });
+
+  testWidgets('图片: a failed copy says so', (tester) async {
+    final clipboard = _Clipboard();
+    clipboard.error = PlatformException(code: 'clipboard_failed');
+    await _open(tester, clipboard: clipboard);
+    await _key(tester, 'share-to-image');
+    await tester.tap(find.byKey(const ValueKey('share-send')));
+    await _settle(tester);
+    expect(_status(tester), '没能复制图片');
+    expect(find.text('已复制'), findsNothing);
   });
 
   testWidgets('图片: backing out of the save window reads as neither saved nor failed', (tester) async {

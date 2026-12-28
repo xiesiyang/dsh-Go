@@ -36979,6 +36979,12 @@ class L10nJa extends L10n {
   String get viewShareSaveImage => '画像を保存';
 
   @override
+  String get viewShareCopyImage => '画像をコピー';
+
+  @override
+  String get viewShareCopyFailed => '画像をコピーできませんでした。もう一度お試しください';
+
+  @override
   String viewScheduleHoursAhead(int count) {
     return '$count時間後';
   }

@@ -36866,6 +36866,12 @@ class L10nZh extends L10n {
   String get viewShareSaveImage => '保存图片';
 
   @override
+  String get viewShareCopyImage => '复制图片';
+
+  @override
+  String get viewShareCopyFailed => '没能复制图片';
+
+  @override
   String viewScheduleHoursAhead(int count) {
     return '$count 小时后';
   }
