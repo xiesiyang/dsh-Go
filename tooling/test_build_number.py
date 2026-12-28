@@ -16,6 +16,7 @@ from build_number import MAX_VERSION_CODE, UTC_OFFSET, build_number, check, deco
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / "tooling" / "build-apk.sh"
 DESKTOP_SCRIPT = ROOT / "tooling" / "build-desktop.ps1"
+WSL_SCRIPT = ROOT / "tooling" / "build-windows-from-wsl.sh"
 
 
 def at(text: str) -> datetime.datetime:
@@ -145,6 +146,34 @@ class BuildApkDryRunTest(unittest.TestCase):
 
 
 class BuildDesktopVersionTest(unittest.TestCase):
+    def test_wsl_rejects_empty_output_selection(self):
+        for option in [("--no-installer",), ("--entry", "integration_test/desktop_real.dart")]:
+            result = subprocess.run(
+                ["bash", str(WSL_SCRIPT), "--dry-run", "--no-zip", *option],
+                capture_output=True, text=True,
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("no output selected", result.stderr)
+
+    @unittest.skipUnless(shutil.which("wslpath"), "needs WSL")
+    def test_wsl_dry_run_forwards_version_and_entry(self):
+        powershell = shutil.which("powershell.exe") or "/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe"
+        if not pathlib.Path(powershell).is_file() or subprocess.run(
+            [powershell, "-NoProfile", "-Command", "Get-Command flutter.bat"], capture_output=True,
+        ).returncode:
+            self.skipTest("needs Windows Flutter")
+        result = subprocess.run(
+            ["bash", str(WSL_SCRIPT), "--dry-run", "--work-root", r"C:\Build Test",
+             "--flutter", "flutter.bat", "--build-name", "2.1.1", "--build-number", "12190550",
+             "--entry", "integration_test/desktop_real.dart"],
+            capture_output=True, text=True, errors="replace",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("--dart-define=DSH_APP_VERSION=2.1.1+12190550 -t integration_test/desktop_real.dart", result.stdout)
+        workspace = next(line for line in result.stdout.splitlines() if line.startswith("Workspace: "))
+        self.assertIn("/Build Test/", workspace)
+        self.assertFalse(pathlib.Path(workspace.removeprefix("Workspace: ")).exists())
+
     def test_script_defines_app_version_with_utc8_build_minute(self):
         script = DESKTOP_SCRIPT.read_text(encoding="utf-8")
         self.assertIn("FromHours(8)", script)

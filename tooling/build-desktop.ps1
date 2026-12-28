@@ -17,7 +17,9 @@ param(
   [string]$Iscc = $(if ($env:ISCC_BIN) { $env:ISCC_BIN } else { '' }),
   [switch]$DryRun,
   [switch]$NoInstaller,
-  [switch]$NoZip
+  [switch]$NoZip,
+  [switch]$WslBuild,
+  [switch]$OfflinePub
 )
 $ErrorActionPreference = 'Stop'
 
@@ -75,10 +77,54 @@ $buildArgs = @(
   "--dart-define=DSH_APP_VERSION=$appVersion"
 ) + $entryArgs
 
+if ($WslBuild) {
+  $Flutter = (Get-Command $Flutter -CommandType Application).Source
+}
+if (-not $NoInstaller -and -not $Entry -and ($WslBuild -or -not $DryRun)) {
+  $isccExe = $Iscc
+  if (-not $isccExe) {
+    $cmd = Get-Command iscc.exe -ErrorAction SilentlyContinue
+    if ($cmd) { $isccExe = $cmd.Source }
+  }
+  if (-not $isccExe) {
+    $candidates = @(
+      (Join-Path $env:LOCALAPPDATA 'Programs\Inno Setup 6\ISCC.exe'),
+      (Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'),
+      (Join-Path $env:ProgramFiles 'Inno Setup 6\ISCC.exe')
+    )
+    foreach ($c in $candidates) {
+      if ($c -and (Test-Path -LiteralPath $c)) { $isccExe = $c; break }
+    }
+  }
+  if ($WslBuild -and (-not $isccExe -or -not (Test-Path -LiteralPath $isccExe -PathType Leaf))) {
+    throw 'Inno Setup 6 (ISCC.exe) not found; specify --iscc or use --no-installer.'
+  }
+}
+
 if ($DryRun) {
   "$Flutter $($buildArgs -join ' ')"
   return
 }
+
+$pubArgs = @('pub', 'get')
+if ($WslBuild) {
+  $workspace = Split-Path $repo
+  $shared = Join-Path (Split-Path $workspace) 'cache'
+  $env:TEMP = $env:TMP = Join-Path $workspace 'temp'
+  $env:PUB_CACHE = Join-Path $shared 'pub'
+  $env:PUB_HOSTED_URL = 'https://pub.dev'
+  $env:FLUTTER_SUPPRESS_ANALYTICS = 'true'
+  $pubArgs = @('--suppress-analytics', 'pub', 'get', '--enforce-lockfile')
+  $buildArgs = @('--suppress-analytics') + $buildArgs
+  $webview = Join-Path $shared 'webview2.nupkg'
+  if (Test-Path -LiteralPath $webview) { $env:DSH_WEBVIEW2_NUPKG = $webview }
+  $hooks = Join-Path $shared 'hooks'
+  if (Test-Path -LiteralPath $hooks) {
+    $runner = New-Item -ItemType Directory -Force (Join-Path $app '.dart_tool/hooks_runner')
+    Copy-Item -LiteralPath $hooks -Destination (Join-Path $runner.FullName 'shared') -Recurse
+  }
+}
+if ($OfflinePub) { $pubArgs += '--offline' }
 
 # Clean previous Release output so stale binaries, assets or cross-Entry leftovers never leak into the build.
 if (Test-Path -LiteralPath $release) {
@@ -87,7 +133,7 @@ if (Test-Path -LiteralPath $release) {
 
 Push-Location $app
 try {
-  & (Join-Path $PSScriptRoot 'desktop/prepare-plugins.ps1') -Flutter $Flutter -App $app
+  & (Join-Path $PSScriptRoot 'desktop/prepare-plugins.ps1') -Flutter $Flutter -App $app -PubArgs $pubArgs
   & $Flutter @buildArgs
   if ($LASTEXITCODE -ne 0) { throw 'flutter build windows failed' }
   $builtEditorMain = Join-Path $release 'data/vscode-web/out/vs/workbench/workbench.web.main.internal.js'
@@ -101,14 +147,15 @@ try {
 } finally { Pop-Location }
 
 $cache = Join-Path $repo 'tooling/.node-cache'
-$zip = Join-Path $cache "node-v$NodeVersion-win-x64.zip"
+$nodeCache = if ($WslBuild) { $shared } else { $cache }
+$zip = Join-Path $nodeCache "node-v$NodeVersion-win-x64.zip"
 New-Item -ItemType Directory -Force $cache | Out-Null
 if (-not (Test-Path -LiteralPath $zip)) {
-  Invoke-WebRequest "https://nodejs.org/dist/v$NodeVersion/node-v$NodeVersion-win-x64.zip" -OutFile $zip
+  Invoke-WebRequest -UseBasicParsing "https://nodejs.org/dist/v$NodeVersion/node-v$NodeVersion-win-x64.zip" -OutFile $zip
 }
 $actual = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLower()
 if ($actual -ne $NodeZipSha256) {
-  Remove-Item -LiteralPath $zip -Force
+  if (-not $WslBuild) { Remove-Item -LiteralPath $zip -Force }
   throw "Node zip hash $actual is not the pinned $NodeZipSha256"
 }
 
@@ -170,34 +217,25 @@ try {
   }
 
   if (-not $NoInstaller -and -not $Entry) {
-    $isccExe = $Iscc
-    if (-not $isccExe) {
-      $cmd = Get-Command iscc.exe -ErrorAction SilentlyContinue
-      if ($cmd) { $isccExe = $cmd.Source }
-    }
-    if (-not $isccExe) {
-      $candidates = @(
-        (Join-Path $env:LOCALAPPDATA 'Programs\Inno Setup 6\ISCC.exe'),
-        (Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'),
-        (Join-Path $env:ProgramFiles 'Inno Setup 6\ISCC.exe')
-      )
-      foreach ($c in $candidates) {
-        if ($c -and (Test-Path -LiteralPath $c)) { $isccExe = $c; break }
-      }
-    }
     if ($isccExe) {
-      $python = Get-Command python3 -ErrorAction SilentlyContinue
-      if (-not $python) { $python = Get-Command python -ErrorAction SilentlyContinue }
-      if (-not $python) { throw 'python3/python is required to generate Inno Setup artwork' }
-      & $python.Source (Join-Path $PSScriptRoot 'desktop/make-installer-art.py') --out $art
-      if ($LASTEXITCODE -ne 0) { throw 'make-installer-art.py failed' }
+      if ($WslBuild) {
+        $artDir = Join-Path $workspace 'art'
+      } else {
+        $artDir = $art
+        $python = Get-Command python3 -ErrorAction SilentlyContinue
+        if (-not $python) { $python = Get-Command python -ErrorAction SilentlyContinue }
+        if (-not $python) { throw 'python3/python is required to generate Inno Setup artwork' }
+        & $python.Source (Join-Path $PSScriptRoot 'desktop/make-installer-art.py') --out $artDir
+        if ($LASTEXITCODE -ne 0) { throw 'make-installer-art.py failed' }
+      }
 
       $iss = Join-Path $PSScriptRoot 'desktop/installer.iss'
       $setupBase = "dsh-go-windows-x64-$version-setup"
       & $isccExe `
         "/DAppVersion=$version" `
         "/DStageDir=$stage" `
-        "/DArtDir=$art" `
+        '/Q' `
+        "/DArtDir=$artDir" `
         "/DOutputDir=$outAbs" `
         "/DOutputBaseFilename=$setupBase" `
         $iss

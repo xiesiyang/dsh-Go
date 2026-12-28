@@ -4,12 +4,9 @@
 param([string]$App = (Join-Path $PSScriptRoot '../../app'))
 $ErrorActionPreference = 'Stop'
 $App = (Resolve-Path $App).Path
-$list = Get-Content -LiteralPath (Join-Path $App '.flutter-plugins-dependencies') -Raw | ConvertFrom-Json
-$dir = Join-Path $App 'windows/flutter/ephemeral/.plugin_symlinks'
-New-Item -ItemType Directory -Force $dir | Out-Null
+$list = Get-Content -LiteralPath (Join-Path $App '.flutter-plugins-dependencies') -Raw -Encoding UTF8 | ConvertFrom-Json
 
-foreach ($plugin in @($list.plugins.windows)) {
-  if ($null -eq $plugin) { continue }
+function Link-Plugin($dir, $plugin) {
   $link = Join-Path $dir $plugin.name
   $expected = [System.IO.Path]::GetFullPath($plugin.path).TrimEnd('\', '/')
   if (-not (Test-Path -LiteralPath $expected -PathType Container)) {
@@ -28,7 +25,7 @@ foreach ($plugin in @($list.plugins.windows)) {
       $actual = [System.IO.Path]::GetFullPath($cleanTarget).TrimEnd('\', '/')
     }
     if ($isReparse -and $actual -and ($actual -ieq $expected) -and (Test-Path -LiteralPath $actual -PathType Container)) {
-      continue
+      return
     }
     if (-not $isReparse) {
       throw "refusing to replace non-link at $link"
@@ -41,4 +38,13 @@ foreach ($plugin in @($list.plugins.windows)) {
   }
   New-Item -ItemType Junction -Path $link -Target $expected | Out-Null
   "linked $($plugin.name)"
+}
+
+foreach ($platform in 'windows', 'linux') {
+  if (-not (Test-Path -LiteralPath (Join-Path $App $platform))) { continue }
+  $dir = Join-Path $App "$platform/flutter/ephemeral/.plugin_symlinks"
+  New-Item -ItemType Directory -Force $dir | Out-Null
+  foreach ($plugin in $list.plugins.$platform) {
+    Link-Plugin $dir $plugin
+  }
 }

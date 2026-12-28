@@ -14,23 +14,11 @@
 
 ## 从 WSL 构建 Windows 版本
 
-Linux 版 Flutter 不直接生成 Windows 目标；但 WSL 可以像本仓库早期的设备脚本一样调用 Windows 侧工具链。`tooling/build-windows-from-wsl.sh` 只转换路径并启动 `powershell.exe`，实际执行仍是 Windows 版 `flutter.bat`、CMake、MSVC 和 Windows SDK，不会修改 WSL 互操作设置或自动下载工具。
-
-```bash
-tooling/build-windows-from-wsl.sh --dry-run
-tooling/build-windows-from-wsl.sh --no-installer
-tooling/build-windows-from-wsl.sh \
-  --flutter /mnt/d/Tools/flutter-3.47.7/flutter/bin/flutter.bat \
-  --out /mnt/d/mydshgoworld/dist
-```
-
-默认 Flutter 路径是 `/mnt/d/mydshgoworld/flutter/bin/flutter.bat`，也可用 `DSH_FLUTTER`、`FLUTTER_BIN` 或 `--flutter` 覆盖。Windows 侧仍需预先安装 Flutter 3.47.7、Visual Studio C++ 桌面工作负载、Windows SDK、WebView2 SDK/Runtime。Code - OSS 的静态 Web 资源已经放在仓库内的 `vscode-web/`，CMake 默认从这里打包，也可以用 `DSH_EDITOR_WEB` CMake 路径覆盖；脚本不把 Linux Flutter SDK 当作 Windows SDK 使用。
-
-仓库内的 `vscode-web/` 是已构建的 Code - OSS 快照。它包含 `out/`、`extensions/`、清单和图标，不包含 `node_modules/`。构建 Windows 版本不需要在 Actions 中重新编译 Code - OSS。
+在 WSL 仓库根目录运行 `bash tooling/build-windows-from-wsl.sh`。脚本把 Git 已跟踪文件的当前内容复制到独立的 Windows 工作区，调用 Windows Flutter、CMake 和 MSVC 编译，再由 Inno Setup 制作安装包。无需 GitHub Actions，也不需要在本地重新编译仓库已有的 `vscode-web/` 快照。环境安装、参数与验证见[Windows 本地打包指南](../ops/windows-local-build.md)。
 
 ## GitHub Actions Windows 构建
 
-`.github/workflows/windows-desktop.yml` 在 `windows-2022` runner 上安装 Flutter 3.47.7，执行 `flutter pub get --enforce-lockfile`，然后调用 `tooling/build-desktop.ps1 -NoInstaller` 生成便携 ZIP。工作流会检查应用、Agent 主机、Node、Code - OSS Web 资源、WebView2 静态 Loader 和 MSVC 运行库，生成同名 `.sha256` 文件并上传为 Actions artifact。目标机器需要预先安装 WebView2 Runtime；便携包只包含应用链接的 WebView2 Loader，不捆绑浏览器运行时。
+`.github/workflows/windows-desktop.yml` 在 `windows-2022` runner 上安装 Flutter 3.47.7，执行 `flutter pub get --enforce-lockfile`，然后调用 `tooling/build-desktop.ps1` 生成便携 ZIP 与 Inno Setup 安装包。工作流会检查应用、Agent 主机、Node、Code - OSS Web 资源、WebView2 静态 Loader 和 MSVC 运行库，生成同名 `.sha256` 文件并上传为 Actions artifact。目标机器需要预先安装 WebView2 Runtime；便携包只包含应用链接的 WebView2 Loader，不捆绑浏览器运行时。
 
 ## 一种电脑，两种到法
 
